@@ -25,6 +25,23 @@ describe("цикл симуляции M1", () => {
     expect(state.units[0].pos).toEqual({ x: 8, y: 5 });
   });
 
+  it("доезжает до центра тайла при повторном приказе в уже занятый тайл", () => {
+    let state = orderMove(createInitialGameState(), 1, { x: 6, y: 5 });
+    for (let i = 0; i < 6; i += 1) {
+      state = step(state);
+    }
+    expect(state.units[0].pos.x).toBeGreaterThan(5.5);
+    expect(state.units[0].pos.x).toBeLessThan(6);
+
+    state = orderMove(state, 1, { x: 6, y: 5 });
+    expect(state.units[0].status).toBe("moving");
+    for (let i = 0; i < 6; i += 1) {
+      state = step(state);
+    }
+    expect(state.units[0].status).toBe("idle");
+    expect(state.units[0].pos).toEqual({ x: 6, y: 5 });
+  });
+
   it("не меняет состояние при приказе в непроходимый тайл", () => {
     const state = createInitialGameState();
     expect(orderMove(state, 1, { x: 31, y: 0 })).toBe(state);

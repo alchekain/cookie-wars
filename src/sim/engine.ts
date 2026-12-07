@@ -117,12 +117,15 @@ export function orderMove(state: GameState, unitId: number, target: Vec2): GameS
       if (candidate.id !== unitId) {
         return candidate;
       }
-      const alreadyThere = path.length === 1;
+      const atDestination =
+        Math.abs(candidate.pos.x - destination.x) <= 1e-10 &&
+        Math.abs(candidate.pos.y - destination.y) <= 1e-10;
+      const needsCentering = path.length === 1 && !atDestination;
       return {
         ...candidate,
-        status: alreadyThere ? "idle" : "moving",
-        target: alreadyThere ? null : destination,
-        path,
+        status: atDestination ? "idle" : "moving",
+        target: atDestination ? null : destination,
+        path: needsCentering ? [path[0], destination] : path,
         pathIndex: 1,
       };
     }),
