@@ -18,6 +18,7 @@ import { createInitialGameState, orderMove, SECONDS_PER_TICK, step } from "../si
 
 const DEMO_UNIT_ID = 1;
 const KEYBOARD_PAN_SPEED_SCREEN_PX = 520;
+const WHEEL_LINE_HEIGHT_PX = 16;
 const CAMERA_KEYS = new Set(["w", "a", "s", "d", "arrowup", "arrowleft", "arrowdown", "arrowright"]);
 
 /**
@@ -177,11 +178,17 @@ export function bootstrap(root: HTMLElement): void {
     (event) => {
       event.preventDefault();
       const point = canvasPoint(event);
+      const deltaYPx =
+        event.deltaMode === WheelEvent.DOM_DELTA_LINE
+          ? event.deltaY * WHEEL_LINE_HEIGHT_PX
+          : event.deltaMode === WheelEvent.DOM_DELTA_PAGE
+            ? event.deltaY * viewport.height
+            : event.deltaY;
       camera = zoomCameraAtPoint(
         camera,
         point.x,
         point.y,
-        Math.exp(-event.deltaY * 0.001),
+        Math.exp(-deltaYPx * 0.001),
         viewport.width,
         viewport.height,
         worldWidth,
