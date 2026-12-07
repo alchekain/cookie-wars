@@ -105,7 +105,7 @@ export function orderMove(state: GameState, unitId: number, target: Vec2): GameS
     return state;
   }
 
-  const start = { x: Math.floor(unit.pos.x), y: Math.floor(unit.pos.y) };
+  const start = { x: Math.round(unit.pos.x), y: Math.round(unit.pos.y) };
   const path = findPath(state.map, start, destination);
   if (path.length === 0) {
     return state;

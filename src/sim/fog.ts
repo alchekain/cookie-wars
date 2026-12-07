@@ -32,13 +32,16 @@ export function updateFog(
       continue;
     }
 
-    const centerX = Math.floor(source.pos.x);
-    const centerY = Math.floor(source.pos.y);
-    const radius = Math.floor(source.radius);
+    const centerX = source.pos.x;
+    const centerY = source.pos.y;
     const radiusSquared = source.radius * source.radius;
+    const minX = Math.max(0, Math.floor(centerX - source.radius));
+    const maxX = Math.min(width - 1, Math.ceil(centerX + source.radius));
+    const minY = Math.max(0, Math.floor(centerY - source.radius));
+    const maxY = Math.min(height - 1, Math.ceil(centerY + source.radius));
 
-    for (let y = Math.max(0, centerY - radius); y <= Math.min(height - 1, centerY + radius); y += 1) {
-      for (let x = Math.max(0, centerX - radius); x <= Math.min(width - 1, centerX + radius); x += 1) {
+    for (let y = minY; y <= maxY; y += 1) {
+      for (let x = minX; x <= maxX; x += 1) {
         const dx = x - centerX;
         const dy = y - centerY;
         if (dx * dx + dy * dy <= radiusSquared + 1e-10) {
