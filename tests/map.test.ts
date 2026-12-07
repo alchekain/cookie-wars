@@ -64,10 +64,14 @@ describe("карта M1", () => {
       return count;
     };
 
-    expect(countInRegion("cookies", 0, 19, 0, 19)).toBeGreaterThan(0);
-    expect(countInRegion("materials", 0, 19, 0, 19)).toBeGreaterThan(0);
-    expect(countInRegion("cookies", 44, 63, 44, 63)).toBeGreaterThan(0);
-    expect(countInRegion("materials", 44, 63, 44, 63)).toBeGreaterThan(0);
+    const dogsCookies = countInRegion("cookies", 0, 19, 0, 19);
+    const dogsMaterials = countInRegion("materials", 0, 19, 0, 19);
+    const catsCookies = countInRegion("cookies", 44, 63, 44, 63);
+    const catsMaterials = countInRegion("materials", 44, 63, 44, 63);
+    expect(dogsCookies).toBeGreaterThan(0);
+    expect(dogsMaterials).toBeGreaterThan(0);
+    expect(catsCookies).toBe(dogsCookies);
+    expect(catsMaterials).toBe(dogsMaterials);
   });
 
   it("стартовые позиции проходимы и соединены дорогой через реку", () => {

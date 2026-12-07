@@ -68,21 +68,22 @@ function paintPond(map: MapDef, centerX: number, centerY: number, radius: number
   }
 }
 
+const RESOURCE_CLUSTER_OFFSETS: Vec2[] = [
+  { x: 0, y: 0 },
+  { x: 1, y: 0 },
+  { x: -1, y: 1 },
+  { x: 0, y: 1 },
+  { x: 1, y: 1 },
+  { x: 0, y: 2 },
+];
+
 function paintResourceCluster(
   map: MapDef,
   centerX: number,
   centerY: number,
   tile: Extract<TileType, "cookies" | "materials">,
 ): void {
-  const offsets: Vec2[] = [
-    { x: 0, y: 0 },
-    { x: 1, y: 0 },
-    { x: -1, y: 1 },
-    { x: 0, y: 1 },
-    { x: 1, y: 1 },
-    { x: 0, y: 2 },
-  ];
-  for (const offset of offsets) {
+  for (const offset of RESOURCE_CLUSTER_OFFSETS) {
     setTile(map, centerX + offset.x, centerY + offset.y, tile);
   }
 }
@@ -95,12 +96,14 @@ function paintMirroredResourceClusters(map: MapDef): void {
 
   for (const cluster of clusters) {
     paintResourceCluster(map, cluster.x, cluster.y, cluster.tile);
-    paintResourceCluster(
-      map,
-      map.width - 1 - cluster.x,
-      map.height - 1 - cluster.y,
-      cluster.tile,
-    );
+    for (const offset of RESOURCE_CLUSTER_OFFSETS) {
+      setTile(
+        map,
+        map.width - 1 - (cluster.x + offset.x),
+        map.height - 1 - (cluster.y + offset.y),
+        cluster.tile,
+      );
+    }
   }
 }
 
