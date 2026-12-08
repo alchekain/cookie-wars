@@ -317,9 +317,11 @@ export function bootstrap(root: HTMLElement): void {
     const buildingDefinition = building ? getBuildingDefinition(building.defId) : undefined;
     const houseDefinition = getBuildingDefinition("dog_house");
     const schoolDefinition = getBuildingDefinition("dog_school");
+    const townHallDefinition = getBuildingDefinition("dog_townhall");
     const builderDefinition = getUnitDefinition("dog_builder");
     const canBuildHouse = houseDefinition ? canAfford(houseDefinition.cost) : false;
     const canBuildSchool = schoolDefinition ? canAfford(schoolDefinition.cost) : false;
+    const canBuildTownHall = townHallDefinition ? canAfford(townHallDefinition.cost) : false;
     const canTrainBuilder = Boolean(
       building &&
         buildingDefinition?.canTrain.includes("dog_builder") &&
@@ -335,6 +337,7 @@ export function bootstrap(root: HTMLElement): void {
       placementMode?.buildingDefId ?? "none",
       canBuildHouse,
       canBuildSchool,
+      canBuildTownHall,
       canTrainBuilder,
       queueLength,
     ].join("|");
@@ -349,7 +352,7 @@ export function bootstrap(root: HTMLElement): void {
             placementMode = null;
           }),
         );
-      } else if (builders.length > 0 && houseDefinition && schoolDefinition) {
+      } else if (builders.length > 0 && houseDefinition && schoolDefinition && townHallDefinition) {
         actionButtons.appendChild(
           makeActionButton(
             `Построить Домик (${houseDefinition.cost.cookies}/${houseDefinition.cost.materials})`,
@@ -366,6 +369,15 @@ export function bootstrap(root: HTMLElement): void {
               placementMode = { buildingDefId: "dog_school" };
             },
             canBuildSchool,
+          ),
+        );
+        actionButtons.appendChild(
+          makeActionButton(
+            `Построить Ратушу (${townHallDefinition.cost.cookies}/${townHallDefinition.cost.materials})`,
+            () => {
+              placementMode = { buildingDefId: "dog_townhall" };
+            },
+            canBuildTownHall,
           ),
         );
       } else if (building && buildingDefinition?.canTrain.includes("dog_builder") && builderDefinition) {
