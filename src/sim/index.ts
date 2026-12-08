@@ -4,3 +4,7 @@
  * Никаких импортов DOM/см. AGENTS.md.
  */
 export * from "./types";
+export * from "./map";
+export * from "./pathfinding";
+export * from "./fog";
+export * from "./engine";
