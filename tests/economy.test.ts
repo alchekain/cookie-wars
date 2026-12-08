@@ -190,6 +190,33 @@ describe("экономика и строительство M2", () => {
     expect(state.units[0].pos).toEqual({ x: 10, y: 3 });
   });
 
+  it("использует видимый тайл юнита как старт объезда нового здания", () => {
+    const base = createEconomyState();
+    const startState: GameState = {
+      ...base,
+      units: [{ ...base.units[0], pos: { x: 10, y: 3 } }, base.units[1]],
+    };
+    let state = orderMove(startState, 1, { x: 5, y: 3 });
+    for (let tick = 0; tick < 24; tick += 1) {
+      state = step(state);
+    }
+    expect(state.units[0].pos.x).toBeGreaterThan(8.5);
+    expect(state.units[0].pos.x).toBeLessThan(9);
+
+    state = placeBuilding(state, "dogs", "dog_house", { x: 7, y: 2 }, []);
+    expect(state.buildings).toHaveLength(2);
+    state = step(state);
+
+    expect(state.units[0].path?.[0]).toEqual({ x: 9, y: 3 });
+    for (let tick = 0; tick < 200 && state.units[0].status === "moving"; tick += 1) {
+      state = step(state);
+      const tile = { x: Math.round(state.units[0].pos.x), y: Math.round(state.units[0].pos.y) };
+      const insideFootprint = tile.x >= 7 && tile.x <= 8 && tile.y >= 2 && tile.y <= 3;
+      expect(insideFootprint).toBe(false);
+    }
+    expect(state.units[0].pos).toEqual({ x: 5, y: 3 });
+  });
+
   it("не даёт обучить юнита при заполненном supply и резервирует место очередью", () => {
     const state = createEconomyState();
     const extraUnits = Array.from({ length: 9 }, (_, index) =>

@@ -226,7 +226,8 @@ function blockedBuildingTiles(state: GameState): Set<number> {
 }
 
 function findPathInState(state: GameState, start: Vec2, goal: Vec2): Vec2[] {
-  return findPath(state.map, start, goal, blockedBuildingTiles(state));
+  const startTile = { x: Math.round(start.x), y: Math.round(start.y) };
+  return findPath(state.map, startTile, goal, blockedBuildingTiles(state));
 }
 
 function sameTile(a: Vec2, b: Vec2): boolean {
@@ -979,7 +980,12 @@ function rerouteAroundBuildings(state: GameState, unit: Unit): Unit {
     return finishMovement(unit, unit.pos);
   }
 
-  const path = findPath(state.map, unit.pos, destination, blocked);
+  const path = findPath(
+    state.map,
+    { x: Math.round(unit.pos.x), y: Math.round(unit.pos.y) },
+    destination,
+    blocked,
+  );
   if (path.length === 0) {
     return finishMovement(unit, unit.pos);
   }
