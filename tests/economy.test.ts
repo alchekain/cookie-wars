@@ -90,6 +90,13 @@ describe("экономика и строительство M2", () => {
     expect(state.units[0].order?.type).toBe("harvest");
   });
 
+  it("строитель добывает стройматериалы и возвращает их в Ратушу", () => {
+    let state = orderHarvest(createEconomyState(), [1], { x: 8, y: 7 });
+    state = stepUntil(state, (current) => current.resources.dogs.materials >= 210, 1000);
+    expect(state.resources.dogs.materials).toBe(210);
+    expect(state.units[0].order?.type).toBe("harvest");
+  });
+
   it("валидирует постановку здания по тайлам, туману, пересечению и ресурсам", () => {
     const state = createEconomyState();
     expect(validateBuildingPlacement(state, "dogs", "dog_house", { x: 7, y: 1 })).toEqual({ valid: true });
