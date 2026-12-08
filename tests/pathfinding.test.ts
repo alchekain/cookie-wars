@@ -61,6 +61,17 @@ describe("A* pathfinding", () => {
     ]);
   });
 
+  it("не срезает угол по диагонали рядом со зданием", () => {
+    const map = createFilledMap(3, 3);
+    const blocked = new Set([1]);
+
+    expect(findPath(map, { x: 0, y: 0 }, { x: 1, y: 1 }, blocked)).toEqual([
+      { x: 0, y: 0 },
+      { x: 0, y: 1 },
+      { x: 1, y: 1 },
+    ]);
+  });
+
   it("детерминированно возвращает один и тот же путь", () => {
     const map = createFilledMap(12, 12);
     setTiles(map, verticalWall(5, 1, 10), "water");

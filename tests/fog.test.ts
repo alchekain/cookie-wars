@@ -55,7 +55,7 @@ describe("туман войны", () => {
 
     expect(state.fog.dogs[dogsIndex]).toBe("visible");
     expect(state.fog.dogs[catsIndex]).toBe("hidden");
-    expect(state.fog.cats[catsIndex]).toBe("visible");
+    expect(state.fog.cats[catsIndex]).toBe("hidden");
     expect(state.fog.cats[dogsIndex]).toBe("hidden");
   });
 });

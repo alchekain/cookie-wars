@@ -47,6 +47,9 @@ export interface Cost {
   materials: number;
 }
 
+/** Тип добываемого ресурса. */
+export type ResourceType = keyof Cost;
+
 /** Опредение юнита (статика из src/data/units.json). */
 export interface UnitDef {
   /** Уникальный id, например "dog_builder". */
@@ -121,6 +124,40 @@ export interface MapDef {
   startPositions: Vec2[];
 }
 
+/** Ресурс, который юнит несёт к складу. */
+export interface Cargo {
+  type: ResourceType;
+  amount: number;
+}
+
+export type HarvestOrderPhase = "toResource" | "gathering" | "toDropOff";
+export type ConstructOrderPhase = "toSite" | "constructing";
+
+/** Автономный цикл добычи ресурса и возврата его к складу. */
+export interface HarvestOrder {
+  type: "harvest";
+  resourceType: Extract<ResourceType, "cookies" | "materials">;
+  resourcePos: Vec2;
+  phase: HarvestOrderPhase;
+  gatherTicksRemaining: number;
+  dropOffId: number | null;
+}
+
+/** Приказ строителю достроить конкретное здание. */
+export interface ConstructOrder {
+  type: "construct";
+  buildingId: number;
+  phase: ConstructOrderPhase;
+}
+
+/** Приказ простого перемещения. */
+export interface MoveOrder {
+  type: "move";
+  target: Vec2;
+}
+
+export type UnitOrder = MoveOrder | HarvestOrder | ConstructOrder;
+
 /** Состояние конкретного юнита в симуляции. */
 export interface Unit {
   id: number;
@@ -129,12 +166,22 @@ export interface Unit {
   pos: Vec2;
   hp: number;
   status: UnitStatus;
-  /** Цель приказа (точка на карте), если есть. */
+  /** Цель текущего перемещения (точка на карте), если есть. */
   target: Vec2 | null;
   /** Текущий маршрут в тайловых координатах, включая стартовый тайл. */
   path?: Vec2[];
   /** Индекс следующей точки маршрута, к которой движется юнит. */
   pathIndex?: number;
+  /** Ресурс в руках юнита. */
+  cargo: Cargo | null;
+  /** Текущий высокоуровневый приказ юнита. */
+  order: UnitOrder | null;
+}
+
+/** Один элемент очереди найма в здании. */
+export interface TrainingJob {
+  unitDefId: string;
+  remainingTicks: number;
 }
 
 /** Состояние конкретного здания в симуляции. */
@@ -147,12 +194,18 @@ export interface Building {
   hp: number;
   /** Прогресс постройки, 0..1. */
   buildProgress: number;
+  /** Здание ещё строится и не даёт supply/найм до завершения. */
+  underConstruction: boolean;
+  /** Детерминированная очередь найма; тикает только первый элемент. */
+  trainingQueue: TrainingJob[];
 }
 
-/** Ресурсы игрока. */
+/** Экономика фракции: ресурсы и занятый/доступный лимит жителей. */
 export interface PlayerResources {
   cookies: number;
   materials: number;
+  supplyUsed: number;
+  supplyMax: number;
 }
 
 /** Полное состояние симуляции на текущий тик. */
@@ -162,7 +215,7 @@ export interface GameState {
   map: MapDef;
   units: Unit[];
   buildings: Building[];
-  /** Ресурсы по фракциям. */
+  /** Ресурсы и supply по фракциям. */
   resources: Record<Faction, PlayerResources>;
   /** Туман войны по фракциям: массив длины width * height, row-major. */
   fog: Record<Faction, FogState[]>;

@@ -1,10 +1,31 @@
 import type { Camera } from "./camera";
 import { TILE_SIZE } from "./constants";
-import type { GameState, TileType, Unit } from "../sim/types";
+import { getBuildingDefinition } from "../sim/engine";
+import type { Building, GameState, TileType, Unit, Vec2 } from "../sim/types";
 
 export interface Viewport {
   width: number;
   height: number;
+}
+
+export interface DragRect {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+export interface PlacementGhost {
+  pos: Vec2;
+  size: Vec2;
+  valid: boolean;
+}
+
+export interface RenderOverlay {
+  selectedUnitIds?: ReadonlySet<number>;
+  selectedBuildingId?: number | null;
+  dragRect?: DragRect | null;
+  placementGhost?: PlacementGhost | null;
 }
 
 const PLAYER_FACTION = "dogs" as const;
@@ -40,6 +61,104 @@ function unitScreenCenter(unit: Unit, camera: Camera): { x: number; y: number } 
   };
 }
 
+function buildingScreenRect(building: Building, camera: Camera): { x: number; y: number; width: number; height: number } {
+  const definition = getBuildingDefinition(building.defId);
+  const width = (definition?.size.x ?? 1) * TILE_SIZE * camera.zoom;
+  const height = (definition?.size.y ?? 1) * TILE_SIZE * camera.zoom;
+  return {
+    x: (building.pos.x * TILE_SIZE - camera.x) * camera.zoom,
+    y: (building.pos.y * TILE_SIZE - camera.y) * camera.zoom,
+    width,
+    height,
+  };
+}
+
+function isBuildingRevealed(state: GameState, building: Building): boolean {
+  const definition = getBuildingDefinition(building.defId);
+  if (!definition) {
+    return false;
+  }
+  for (let y = building.pos.y; y < building.pos.y + definition.size.y; y += 1) {
+    for (let x = building.pos.x; x < building.pos.x + definition.size.x; x += 1) {
+      if (x >= 0 && y >= 0 && x < state.map.width && y < state.map.height) {
+        if (state.fog.dogs[y * state.map.width + x] !== "hidden") {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
+function buildingColor(building: Building): string {
+  const definition = getBuildingDefinition(building.defId);
+  if (building.faction === "cats") {
+    return "#9f76c9";
+  }
+  switch (definition?.kind) {
+    case "townhall":
+      return "#c77832";
+    case "house":
+      return "#dfad55";
+    case "school":
+      return "#d7834a";
+    case "workshop":
+      return "#aa7f67";
+    case "tower":
+      return "#ba9251";
+    default:
+      return "#b88448";
+  }
+}
+
+function drawBuildings(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+  camera: Camera,
+  overlay: RenderOverlay,
+): void {
+  for (const building of state.buildings) {
+    if (!isBuildingRevealed(state, building)) {
+      continue;
+    }
+    const rect = buildingScreenRect(building, camera);
+    if (rect.x + rect.width < 0 || rect.y + rect.height < 0) {
+      continue;
+    }
+
+    ctx.save();
+    if (building.underConstruction) {
+      ctx.globalAlpha = 0.66;
+    }
+    ctx.fillStyle = buildingColor(building);
+    ctx.fillRect(rect.x, rect.y, rect.width, rect.height);
+    ctx.globalAlpha = 1;
+    ctx.lineWidth = Math.max(1, 2 * camera.zoom);
+    ctx.strokeStyle = building.id === overlay.selectedBuildingId ? "#ffe875" : "rgba(44, 26, 14, 0.86)";
+    ctx.strokeRect(rect.x, rect.y, rect.width, rect.height);
+
+    if (building.underConstruction) {
+      ctx.strokeStyle = "rgba(255, 244, 190, 0.58)";
+      ctx.lineWidth = Math.max(1, camera.zoom);
+      ctx.beginPath();
+      ctx.moveTo(rect.x, rect.y);
+      ctx.lineTo(rect.x + rect.width, rect.y + rect.height);
+      ctx.moveTo(rect.x + rect.width, rect.y);
+      ctx.lineTo(rect.x, rect.y + rect.height);
+      ctx.stroke();
+    }
+
+    const barWidth = rect.width - 4;
+    if (barWidth > 8) {
+      ctx.fillStyle = "rgba(30, 18, 12, 0.75)";
+      ctx.fillRect(rect.x + 2, rect.y + 2, barWidth, 4);
+      ctx.fillStyle = building.underConstruction ? "#ffd35d" : "#70d66b";
+      ctx.fillRect(rect.x + 2, rect.y + 2, barWidth * building.buildProgress, 4);
+    }
+    ctx.restore();
+  }
+}
+
 function drawPaths(ctx: CanvasRenderingContext2D, state: GameState, camera: Camera): void {
   ctx.save();
   ctx.lineWidth = Math.max(1, 2 * camera.zoom);
@@ -65,10 +184,18 @@ function drawPaths(ctx: CanvasRenderingContext2D, state: GameState, camera: Came
   ctx.restore();
 }
 
-function drawUnits(ctx: CanvasRenderingContext2D, state: GameState, camera: Camera): void {
+function drawUnits(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+  camera: Camera,
+  overlay: RenderOverlay,
+): void {
   for (const unit of state.units) {
     const tileX = Math.round(unit.pos.x);
     const tileY = Math.round(unit.pos.y);
+    if (tileX < 0 || tileY < 0 || tileX >= state.map.width || tileY >= state.map.height) {
+      continue;
+    }
     const fogIndex = tileY * state.map.width + tileX;
     if (unit.faction !== PLAYER_FACTION && state.fog.dogs[fogIndex] !== "visible") {
       continue;
@@ -76,12 +203,21 @@ function drawUnits(ctx: CanvasRenderingContext2D, state: GameState, camera: Came
 
     const center = unitScreenCenter(unit, camera);
     const radius = Math.max(3, TILE_SIZE * camera.zoom * 0.3);
+    const selected = overlay.selectedUnitIds?.has(unit.id) === true;
     ctx.save();
     ctx.lineWidth = Math.max(1, 2 * camera.zoom);
-    ctx.strokeStyle = "rgba(40, 25, 15, 0.75)";
 
+    if (selected) {
+      ctx.strokeStyle = "#fff06a";
+      ctx.lineWidth = Math.max(2, 3 * camera.zoom);
+      ctx.beginPath();
+      ctx.arc(center.x, center.y, radius + 3 * camera.zoom, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    ctx.strokeStyle = "rgba(40, 25, 15, 0.75)";
     if (unit.faction === "dogs") {
-      ctx.fillStyle = "#f2a83b";
+      ctx.fillStyle = unit.status === "working" ? "#f7c04f" : "#f2a83b";
       ctx.beginPath();
       ctx.arc(center.x, center.y, radius, 0, Math.PI * 2);
       ctx.fill();
@@ -105,16 +241,52 @@ function drawUnits(ctx: CanvasRenderingContext2D, state: GameState, camera: Came
       ctx.arc(center.x, center.y, radius * 0.2, 0, Math.PI * 2);
       ctx.fill();
     }
+
+    if (unit.cargo) {
+      ctx.fillStyle = unit.cargo.type === "cookies" ? "#7a431d" : "#d7dde8";
+      ctx.beginPath();
+      ctx.arc(center.x + radius * 0.65, center.y - radius * 0.65, Math.max(2, radius * 0.28), 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.restore();
   }
 }
 
-/** Рисует карту, путь юнитов, туман войны и сами юниты в текущем viewport. */
+function drawPlacementGhost(ctx: CanvasRenderingContext2D, camera: Camera, ghost: PlacementGhost): void {
+  const x = (ghost.pos.x * TILE_SIZE - camera.x) * camera.zoom;
+  const y = (ghost.pos.y * TILE_SIZE - camera.y) * camera.zoom;
+  const width = ghost.size.x * TILE_SIZE * camera.zoom;
+  const height = ghost.size.y * TILE_SIZE * camera.zoom;
+  ctx.save();
+  ctx.fillStyle = ghost.valid ? "rgba(70, 220, 90, 0.34)" : "rgba(230, 55, 55, 0.36)";
+  ctx.strokeStyle = ghost.valid ? "#55ee77" : "#ff6666";
+  ctx.lineWidth = Math.max(2, 2 * camera.zoom);
+  ctx.fillRect(x, y, width, height);
+  ctx.strokeRect(x, y, width, height);
+  ctx.restore();
+}
+
+function drawDragRect(ctx: CanvasRenderingContext2D, dragRect: DragRect): void {
+  const x = Math.min(dragRect.x0, dragRect.x1);
+  const y = Math.min(dragRect.y0, dragRect.y1);
+  const width = Math.abs(dragRect.x1 - dragRect.x0);
+  const height = Math.abs(dragRect.y1 - dragRect.y0);
+  ctx.save();
+  ctx.fillStyle = "rgba(90, 170, 255, 0.14)";
+  ctx.strokeStyle = "rgba(170, 220, 255, 0.92)";
+  ctx.lineWidth = 1;
+  ctx.fillRect(x, y, width, height);
+  ctx.strokeRect(x + 0.5, y + 0.5, width, height);
+  ctx.restore();
+}
+
+/** Рисует карту, здания, приказы, туман войны, юнитов и временные элементы ввода. */
 export function renderGame(
   ctx: CanvasRenderingContext2D,
   state: GameState,
   camera: Camera,
   viewport: Viewport,
+  overlay: RenderOverlay = {},
 ): void {
   ctx.fillStyle = "#182016";
   ctx.fillRect(0, 0, viewport.width, viewport.height);
@@ -138,6 +310,7 @@ export function renderGame(
     }
   }
 
+  drawBuildings(ctx, state, camera, overlay);
   drawPaths(ctx, state, camera);
 
   for (let y = startY; y <= endY; y += 1) {
@@ -152,5 +325,11 @@ export function renderGame(
     }
   }
 
-  drawUnits(ctx, state, camera);
+  drawUnits(ctx, state, camera, overlay);
+  if (overlay.placementGhost) {
+    drawPlacementGhost(ctx, camera, overlay.placementGhost);
+  }
+  if (overlay.dragRect) {
+    drawDragRect(ctx, overlay.dragRect);
+  }
 }
