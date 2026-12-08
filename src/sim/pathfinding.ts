@@ -178,8 +178,18 @@ export function findPath(
 
       const diagonal = offset.x !== 0 && offset.y !== 0;
       if (diagonal) {
-        const horizontalOpen = isWalkable(map, { x: current.x + offset.x, y: current.y });
-        const verticalOpen = isWalkable(map, { x: current.x, y: current.y + offset.y });
+        const horizontal = { x: current.x + offset.x, y: current.y };
+        const vertical = { x: current.x, y: current.y + offset.y };
+        const horizontalIndex = horizontal.y * map.width + horizontal.x;
+        const verticalIndex = vertical.y * map.width + vertical.x;
+        const horizontalOpen =
+          inBounds(map, horizontal.x, horizontal.y) &&
+          isWalkable(map, horizontal) &&
+          !(blockedTiles?.has(horizontalIndex) ?? false);
+        const verticalOpen =
+          inBounds(map, vertical.x, vertical.y) &&
+          isWalkable(map, vertical) &&
+          !(blockedTiles?.has(verticalIndex) ?? false);
         if (!horizontalOpen || !verticalOpen) {
           continue;
         }

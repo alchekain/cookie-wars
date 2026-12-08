@@ -929,19 +929,69 @@ function finishMovement(unit: Unit, pos: Vec2): Unit {
   };
 }
 
-function advanceUnit(unit: Unit): Unit {
+function isMovementBlocked(state: GameState, pos: Vec2, waypoint: Vec2, blocked: ReadonlySet<number>): boolean {
+  const waypointIndex = tileIndex(state.map, waypoint.x, waypoint.y);
+  if (waypointIndex >= 0 && blocked.has(waypointIndex)) {
+    return true;
+  }
+
+  const currentTile = { x: Math.floor(pos.x), y: Math.floor(pos.y) };
+  const dx = waypoint.x - currentTile.x;
+  const dy = waypoint.y - currentTile.y;
+  if (dx === 0 || dy === 0) {
+    return false;
+  }
+  const horizontal = { x: currentTile.x + Math.sign(dx), y: currentTile.y };
+  const vertical = { x: currentTile.x, y: currentTile.y + Math.sign(dy) };
+  const horizontalIndex = tileIndex(state.map, horizontal.x, horizontal.y);
+  const verticalIndex = tileIndex(state.map, vertical.x, vertical.y);
+  return (
+    (horizontalIndex >= 0 && blocked.has(horizontalIndex)) ||
+    (verticalIndex >= 0 && blocked.has(verticalIndex))
+  );
+}
+
+function rerouteAroundBuildings(state: GameState, unit: Unit): Unit {
+  if (!unit.path || !unit.target) {
+    return unit;
+  }
+  const blocked = blockedBuildingTiles(state);
+  const waypoint = unit.path[unit.pathIndex ?? 1];
+  if (!waypoint || !isMovementBlocked(state, unit.pos, waypoint, blocked)) {
+    return unit;
+  }
+
+  const destination = { x: Math.floor(unit.target.x), y: Math.floor(unit.target.y) };
+  const destinationIndex = tileIndex(state.map, destination.x, destination.y);
+  if (destinationIndex >= 0 && blocked.has(destinationIndex)) {
+    return finishMovement(unit, unit.pos);
+  }
+
+  const path = findPath(state.map, unit.pos, destination, blocked);
+  if (path.length === 0) {
+    return finishMovement(unit, unit.pos);
+  }
+  return movementFromPath(unit, destination, path, unit.order);
+}
+
+function advanceUnit(state: GameState, unit: Unit): Unit {
   if (unit.status !== "moving" || !unit.path || unit.path.length === 0) {
     return unit;
   }
 
-  const definition = getUnitDefinition(unit.defId);
+  const rerouted = rerouteAroundBuildings(state, unit);
+  if (rerouted.status !== "moving" || !rerouted.path || rerouted.path.length === 0) {
+    return rerouted;
+  }
+
+  const definition = getUnitDefinition(rerouted.defId);
   const speed = definition?.speed ?? 1;
   let remainingMove = speed * SECONDS_PER_TICK;
-  let waypointIndex = unit.pathIndex ?? 1;
-  let position = { ...unit.pos };
+  let waypointIndex = rerouted.pathIndex ?? 1;
+  let position = { ...rerouted.pos };
 
-  while (remainingMove > 1e-10 && waypointIndex < unit.path.length) {
-    const waypoint = unit.path[waypointIndex];
+  while (remainingMove > 1e-10 && waypointIndex < rerouted.path.length) {
+    const waypoint = rerouted.path[waypointIndex];
     const dx = waypoint.x - position.x;
     const dy = waypoint.y - position.y;
     const distance = Math.hypot(dx, dy);
@@ -965,16 +1015,16 @@ function advanceUnit(unit: Unit): Unit {
     }
   }
 
-  if (waypointIndex < unit.path.length) {
+  if (waypointIndex < rerouted.path.length) {
     return {
-      ...unit,
+      ...rerouted,
       pos: position,
       status: "moving",
       pathIndex: waypointIndex,
     };
   }
 
-  return finishMovement(unit, position);
+  return finishMovement(rerouted, position);
 }
 
 function spawnCandidates(building: Building): Vec2[] {
@@ -1041,7 +1091,7 @@ export function step(state: GameState): GameState {
   const advanced: GameState = {
     ...state,
     tick: state.tick + 1,
-    units: state.units.map((unit) => advanceUnit(unit)),
+    units: state.units.map((unit) => advanceUnit(state, unit)),
   };
   let next = processOrders(advanced);
   next = advanceTraining(next);

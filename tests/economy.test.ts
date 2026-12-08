@@ -4,6 +4,7 @@ import {
   getUnitDefinition,
   isAdjacentToBuilding,
   orderHarvest,
+  orderMove,
   placeBuilding,
   queueUnitTraining,
   step,
@@ -154,6 +155,22 @@ describe("экономика и строительство M2", () => {
     expect(state.buildings[1].hp).toBe(300);
     expect(state.resources.dogs.supplyMax).toBe(20);
     expect(state.units.every((unit) => unit.order === null)).toBe(true);
+  });
+
+  it("перестраивает активный маршрут вокруг нового здания", () => {
+    let state = orderMove(createEconomyState(), 1, { x: 10, y: 3 });
+    state = placeBuilding(state, "dogs", "dog_house", { x: 7, y: 2 }, []);
+    expect(state.buildings).toHaveLength(2);
+
+    for (let tick = 0; tick < 200 && state.units[0].status === "moving"; tick += 1) {
+      state = step(state);
+      const tile = { x: Math.round(state.units[0].pos.x), y: Math.round(state.units[0].pos.y) };
+      const insideFootprint = tile.x >= 7 && tile.x <= 8 && tile.y >= 2 && tile.y <= 3;
+      expect(insideFootprint).toBe(false);
+    }
+
+    expect(state.units[0].status).toBe("idle");
+    expect(state.units[0].pos).toEqual({ x: 10, y: 3 });
   });
 
   it("не даёт обучить юнита при заполненном supply и резервирует место очередью", () => {
