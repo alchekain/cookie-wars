@@ -112,14 +112,20 @@ const NEIGHBORS: ReadonlyArray<Vec2> = [
  * Координаты пути — целые тайлы; старт и цель включены в результат.
  * Диагональный шаг запрещён, если он «срезает угол» рядом с непроходимым тайлом.
  */
-export function findPath(map: MapDef, start: Vec2, goal: Vec2): Vec2[] {
+export function findPath(
+  map: MapDef,
+  start: Vec2,
+  goal: Vec2,
+  blockedTiles?: ReadonlySet<number>,
+): Vec2[] {
   const from = { x: Math.floor(start.x), y: Math.floor(start.y) };
   const to = { x: Math.floor(goal.x), y: Math.floor(goal.y) };
 
   if (!inBounds(map, from.x, from.y) || !inBounds(map, to.x, to.y)) {
     return [];
   }
-  if (!isWalkable(map, from) || !isWalkable(map, to)) {
+  const goalBlocked = blockedTiles?.has(to.y * map.width + to.x) ?? false;
+  if (!isWalkable(map, from) || !isWalkable(map, to) || goalBlocked) {
     return [];
   }
   if (from.x === to.x && from.y === to.y) {
@@ -161,7 +167,12 @@ export function findPath(map: MapDef, start: Vec2, goal: Vec2): Vec2[] {
 
     for (const offset of NEIGHBORS) {
       const next = { x: current.x + offset.x, y: current.y + offset.y };
-      if (!inBounds(map, next.x, next.y) || !isWalkable(map, next)) {
+      const nextIndex = next.y * map.width + next.x;
+      if (
+        !inBounds(map, next.x, next.y) ||
+        !isWalkable(map, next) ||
+        (blockedTiles?.has(nextIndex) ?? false)
+      ) {
         continue;
       }
 
@@ -176,7 +187,6 @@ export function findPath(map: MapDef, start: Vec2, goal: Vec2): Vec2[] {
 
       const stepCost = diagonal ? DIAGONAL_COST : ORTHOGONAL_COST;
       const tentativeG = gScore[currentIndex] + stepCost;
-      const nextIndex = next.y * map.width + next.x;
       if (tentativeG + EPSILON < gScore[nextIndex]) {
         gScore[nextIndex] = tentativeG;
         parents[nextIndex] = currentIndex;
