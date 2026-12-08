@@ -98,6 +98,23 @@ describe("экономика и строительство M2", () => {
     expect(state.units[0].order?.type).toBe("harvest");
   });
 
+  it("при смене ресурса сначала доносит уже собранный груз", () => {
+    let state = orderHarvest(createEconomyState(), [1], { x: 8, y: 6 });
+    state = stepUntil(state, (current) => current.units[0].cargo?.type === "cookies", 1000);
+    expect(state.resources.dogs.cookies).toBe(300);
+
+    state = orderHarvest(state, [1], { x: 8, y: 7 });
+    expect(state.units[0].cargo?.type).toBe("cookies");
+    expect(state.units[0].order?.type).toBe("harvest");
+
+    state = stepUntil(state, (current) => current.resources.dogs.cookies >= 310, 1000);
+    expect(state.resources.dogs.cookies).toBe(310);
+    expect(state.resources.dogs.materials).toBe(200);
+
+    state = stepUntil(state, (current) => current.resources.dogs.materials >= 210, 1000);
+    expect(state.resources.dogs.materials).toBe(210);
+  });
+
   it("валидирует постановку здания по тайлам, туману, пересечению и ресурсам", () => {
     const state = createEconomyState();
     expect(validateBuildingPlacement(state, "dogs", "dog_house", { x: 7, y: 1 })).toEqual({ valid: true });

@@ -395,7 +395,19 @@ export function orderHarvest(state: GameState, unitIds: readonly number[], resou
       gatherTicksRemaining: 0,
       dropOffId: null,
     };
-    const moved = assignMovement(next, unit, tilePos, order);
+    let moved: Unit | null = null;
+    if (unit.cargo) {
+      const dropOff = findNearestDropOff(next, unit.faction, unit.pos);
+      if (dropOff) {
+        moved = assignMovementToBuildingAdjacency(next, unit, dropOff, {
+          ...order,
+          phase: "toDropOff",
+          dropOffId: dropOff.id,
+        });
+      }
+    } else {
+      moved = assignMovement(next, unit, tilePos, order);
+    }
     if (moved) {
       next = replaceUnit(next, moved);
     }
