@@ -553,6 +553,8 @@ export type PlacementInvalidReason =
   | "not-walkable"
   | "hidden"
   | "overlap"
+  | "occupied"
+  | "resource"
   | "not-enough-resources";
 
 export interface PlacementValidation {
@@ -584,12 +586,19 @@ export function validateBuildingPlacement(
       if (!isWalkable(state.map, { x, y })) {
         return { valid: false, reason: "not-walkable" };
       }
+      const tile = getTile(state.map, { x, y });
+      if (tile === "cookies" || tile === "materials") {
+        return { valid: false, reason: "resource" };
+      }
       const index = tileIndex(state.map, x, y);
       if (state.fog[faction][index] === "hidden") {
         return { valid: false, reason: "hidden" };
       }
       if (getBuildingAt(state, { x, y })) {
         return { valid: false, reason: "overlap" };
+      }
+      if (state.units.some((unit) => sameTile(unit.pos, { x, y }))) {
+        return { valid: false, reason: "occupied" };
       }
     }
   }

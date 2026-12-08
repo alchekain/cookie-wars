@@ -108,6 +108,8 @@ describe("экономика и строительство M2", () => {
     );
 
     expect(validateBuildingPlacement(state, "dogs", "dog_house", { x: 1, y: 1 }).reason).toBe("overlap");
+    expect(validateBuildingPlacement(state, "dogs", "dog_house", { x: 8, y: 6 }).reason).toBe("resource");
+    expect(validateBuildingPlacement(state, "dogs", "dog_school", { x: 5, y: 2 }).reason).toBe("occupied");
     expect(validateBuildingPlacement(state, "dogs", "dog_house", { x: 13, y: 13 }).reason).toBe(
       "out-of-bounds",
     );
