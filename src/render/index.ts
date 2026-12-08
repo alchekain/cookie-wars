@@ -471,10 +471,12 @@ export function bootstrap(root: HTMLElement): void {
     }
 
     if (event.button === 2) {
-      if (placementMode) {
-        placementMode = null;
-      } else {
-        issueContextCommand(point);
+      if (!isInsideMinimap(minimapLayout, point.x, point.y)) {
+        if (placementMode) {
+          placementMode = null;
+        } else {
+          issueContextCommand(point);
+        }
       }
       event.preventDefault();
     }
