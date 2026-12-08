@@ -26,12 +26,21 @@ import {
   step,
   validateBuildingPlacement,
 } from "../sim/engine";
-import type { Building, Cost, Unit, Vec2 } from "../sim/types";
+import buildingsJson from "../data/buildings.json";
+import type { Building, BuildingDef, Cost, Unit, Vec2 } from "../sim/types";
 
 const PLAYER_FACTION = "dogs" as const;
 const KEYBOARD_PAN_SPEED_SCREEN_PX = 520;
 const WHEEL_LINE_HEIGHT_PX = 16;
 const CAMERA_KEYS = new Set(["w", "a", "s", "d", "arrowup", "arrowleft", "arrowdown", "arrowright"]);
+const BUILDING_DEFINITIONS = buildingsJson as unknown as BuildingDef[];
+const BUILDING_BUTTON_NAMES: Record<BuildingDef["kind"], string> = {
+  townhall: "Ратуша",
+  house: "Домик",
+  school: "Школа",
+  workshop: "Мастерская",
+  tower: "Башня",
+};
 
 interface ScreenPoint {
   x: number;
@@ -90,6 +99,8 @@ export function bootstrap(root: HTMLElement): void {
 
   const actionButtons = document.createElement("div");
   actionButtons.style.display = "flex";
+  actionButtons.style.flexWrap = "wrap";
+  actionButtons.style.maxWidth = "720px";
   actionButtons.style.gap = "6px";
   actionButtons.style.pointerEvents = "auto";
   actionPanel.appendChild(actionButtons);
@@ -315,30 +326,15 @@ export function bootstrap(root: HTMLElement): void {
     const builders = units.filter((unit) => getUnitDefinition(unit.defId)?.role === "builder");
     const building = selectedBuilding();
     const buildingDefinition = building ? getBuildingDefinition(building.defId) : undefined;
-    const houseDefinition = getBuildingDefinition("dog_house");
-    const schoolDefinition = getBuildingDefinition("dog_school");
-    const townHallDefinition = getBuildingDefinition("dog_townhall");
-    const builderDefinition = getUnitDefinition("dog_builder");
-    const canBuildHouse = houseDefinition ? canAfford(houseDefinition.cost) : false;
-    const canBuildSchool = schoolDefinition ? canAfford(schoolDefinition.cost) : false;
-    const canBuildTownHall = townHallDefinition ? canAfford(townHallDefinition.cost) : false;
-    const canTrainBuilder = Boolean(
-      building &&
-        buildingDefinition?.canTrain.includes("dog_builder") &&
-        builderDefinition &&
-        !building.underConstruction &&
-        canAfford(builderDefinition.cost) &&
-        resources.supplyUsed + builderDefinition.supply <= resources.supplyMax,
-    );
     const queueLength = building?.trainingQueue.length ?? 0;
     const signature = [
       [...selectedUnitIds].sort((a, b) => a - b).join(","),
       selectedBuildingId ?? "none",
       placementMode?.buildingDefId ?? "none",
-      canBuildHouse,
-      canBuildSchool,
-      canBuildTownHall,
-      canTrainBuilder,
+      resources.cookies,
+      resources.materials,
+      resources.supplyUsed,
+      resources.supplyMax,
       queueLength,
     ].join("|");
 
@@ -352,46 +348,41 @@ export function bootstrap(root: HTMLElement): void {
             placementMode = null;
           }),
         );
-      } else if (builders.length > 0 && houseDefinition && schoolDefinition && townHallDefinition) {
-        actionButtons.appendChild(
-          makeActionButton(
-            `Построить Домик (${houseDefinition.cost.cookies}/${houseDefinition.cost.materials})`,
-            () => {
-              placementMode = { buildingDefId: "dog_house" };
-            },
-            canBuildHouse,
-          ),
-        );
-        actionButtons.appendChild(
-          makeActionButton(
-            `Построить Площадку (${schoolDefinition.cost.cookies}/${schoolDefinition.cost.materials})`,
-            () => {
-              placementMode = { buildingDefId: "dog_school" };
-            },
-            canBuildSchool,
-          ),
-        );
-        actionButtons.appendChild(
-          makeActionButton(
-            `Построить Ратушу (${townHallDefinition.cost.cookies}/${townHallDefinition.cost.materials})`,
-            () => {
-              placementMode = { buildingDefId: "dog_townhall" };
-            },
-            canBuildTownHall,
-          ),
-        );
-      } else if (building && buildingDefinition?.canTrain.includes("dog_builder") && builderDefinition) {
-        actionButtons.appendChild(
-          makeActionButton(
-            `Нанять Строителя (${builderDefinition.cost.cookies}/${builderDefinition.cost.materials})`,
-            () => {
-              if (building) {
-                state = queueUnitTraining(state, building.id, "dog_builder");
-              }
-            },
-            canTrainBuilder,
-          ),
-        );
+      } else if (builders.length > 0) {
+        for (const definition of BUILDING_DEFINITIONS.filter((candidate) => candidate.faction === PLAYER_FACTION)) {
+          actionButtons.appendChild(
+            makeActionButton(
+              `${BUILDING_BUTTON_NAMES[definition.kind]} (${definition.cost.cookies}/${definition.cost.materials})`,
+              () => {
+                placementMode = { buildingDefId: definition.id };
+              },
+              canAfford(definition.cost),
+            ),
+          );
+        }
+      } else if (building && buildingDefinition && buildingDefinition.canTrain.length > 0) {
+        for (const unitDefId of buildingDefinition.canTrain) {
+          const unitDefinition = getUnitDefinition(unitDefId);
+          if (!unitDefinition) {
+            continue;
+          }
+          const shortName = unitDefinition.name.split("-")[1] ?? unitDefinition.name;
+          const enabled = Boolean(
+            !building.underConstruction &&
+              !building.collapsed &&
+              canAfford(unitDefinition.cost) &&
+              resources.supplyUsed + unitDefinition.supply <= resources.supplyMax,
+          );
+          actionButtons.appendChild(
+            makeActionButton(
+              `${shortName} (${unitDefinition.cost.cookies}/${unitDefinition.cost.materials})`,
+              () => {
+                state = queueUnitTraining(state, building.id, unitDefId);
+              },
+              enabled,
+            ),
+          );
+        }
       }
     }
 

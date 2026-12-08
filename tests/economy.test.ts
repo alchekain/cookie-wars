@@ -29,6 +29,10 @@ function makeUnit(id: number, defId: string, pos: Vec2): Unit {
     target: null,
     cargo: null,
     order: null,
+    attackCooldownTicks: 0,
+    abilityCooldownTicks: 0,
+    slowUntilTick: 0,
+    slowMultiplier: 1,
   };
 }
 
@@ -46,6 +50,9 @@ function makeBuilding(id: number, defId: string, pos: Vec2): Building {
     buildProgress: 1,
     underConstruction: false,
     trainingQueue: [],
+    attackCooldownTicks: 0,
+    collapsed: false,
+    collapseTicksRemaining: 0,
   };
 }
 
@@ -66,6 +73,8 @@ function createEconomyState(): GameState {
       dogs: createFogGrid(map.width, map.height).map(() => "visible"),
       cats: createFogGrid(map.width, map.height),
     },
+    projectiles: [],
+    traps: [],
   };
 }
 

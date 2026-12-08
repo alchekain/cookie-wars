@@ -109,6 +109,12 @@ export interface BuildingDef {
   buildTimeTicks: number;
   /** Можно ли сносить сюда собранные ресурсы. */
   isResourceDropOff: boolean;
+  /** Сила мягкого выстрела здания (0 у небоевых зданий). */
+  attack: number;
+  /** Дальность выстрела здания в тайлах. */
+  attackRange: number;
+  /** Перезарядка выстрела здания в тиках. */
+  attackCooldownTicks: number;
 }
 
 /** Определение карты (тайлы хранятся построчно, row-major). */
@@ -132,6 +138,7 @@ export interface Cargo {
 
 export type HarvestOrderPhase = "toResource" | "gathering" | "toDropOff";
 export type ConstructOrderPhase = "toSite" | "constructing";
+export type RestOrderPhase = "toHome" | "recovering";
 
 /** Автономный цикл добычи ресурса и возврата его к складу. */
 export interface HarvestOrder {
@@ -156,7 +163,21 @@ export interface MoveOrder {
   target: Vec2;
 }
 
-export type UnitOrder = MoveOrder | HarvestOrder | ConstructOrder;
+/** Приказ дружеской атаки мягкими снарядами по юниту или зданию. */
+export interface AttackOrder {
+  type: "attack";
+  targetKind: "unit" | "building";
+  targetId: number;
+}
+
+/** Внутренний приказ уставшему юниту вернуться домой и восстановиться. */
+export interface RestOrder {
+  type: "rest";
+  homeId: number | null;
+  phase: RestOrderPhase;
+}
+
+export type UnitOrder = MoveOrder | HarvestOrder | ConstructOrder | AttackOrder | RestOrder;
 
 /** Состояние конкретного юнита в симуляции. */
 export interface Unit {
@@ -176,6 +197,14 @@ export interface Unit {
   cargo: Cargo | null;
   /** Текущий высокоуровневый приказ юнита. */
   order: UnitOrder | null;
+  /** Тики до следующей атаки. */
+  attackCooldownTicks: number;
+  /** Тики до следующего применения особой роли. */
+  abilityCooldownTicks: number;
+  /** Тик, до которого действует замедление от игровой ловушки. */
+  slowUntilTick: number;
+  /** Множитель скорости, пока активно замедление. */
+  slowMultiplier: number;
 }
 
 /** Один элемент очереди найма в здании. */
@@ -198,6 +227,35 @@ export interface Building {
   underConstruction: boolean;
   /** Детерминированная очередь найма; тикает только первый элемент. */
   trainingQueue: TrainingJob[];
+  /** Тики до следующего выстрела боевого здания. */
+  attackCooldownTicks: number;
+  /** Здание аккуратно сложено после проигрыша и больше не работает. */
+  collapsed: boolean;
+  /** Тики до чистого убирания упакованного здания с карты. */
+  collapseTicksRemaining: number;
+}
+
+/** Видимый мягкий снаряд: мячик или бумажный шарик. */
+export interface Projectile {
+  id: number;
+  faction: Faction;
+  source: Vec2;
+  target: Vec2;
+  targetKind: "unit" | "building";
+  targetId: number;
+  createdTick: number;
+  impactTick: number;
+  damage: number;
+}
+
+/** Временная добрая ловушка хитрюги: косточка или клубок. */
+export interface Trap {
+  id: number;
+  faction: Faction;
+  pos: Vec2;
+  remainingTicks: number;
+  slowTicks: number;
+  slowMultiplier: number;
 }
 
 /** Экономика фракции: ресурсы и занятый/доступный лимит жителей. */
@@ -219,4 +277,8 @@ export interface GameState {
   resources: Record<Faction, PlayerResources>;
   /** Туман войны по фракциям: массив длины width * height, row-major. */
   fog: Record<Faction, FogState[]>;
+  /** Летящие мягкие снаряды текущей симуляции. */
+  projectiles: Projectile[];
+  /** Активные игровые ловушки хитрюг. */
+  traps: Trap[];
 }

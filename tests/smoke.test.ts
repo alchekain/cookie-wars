@@ -106,6 +106,9 @@ describe("src/data/buildings.json", () => {
       expect(isNonNegativeInt(building.supplyProvided)).toBe(true);
       expect(isPositiveNumber(building.buildTimeTicks)).toBe(true);
       expect(typeof building.isResourceDropOff).toBe("boolean");
+      expect(isNonNegativeInt(building.attack)).toBe(true);
+      expect(isNonNegativeInt(building.attackRange)).toBe(true);
+      expect(isNonNegativeInt(building.attackCooldownTicks)).toBe(true);
       expect(Array.isArray(building.canTrain)).toBe(true);
     }
   });
