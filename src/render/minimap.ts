@@ -1,6 +1,7 @@
 import type { Camera } from "./camera";
 import { TILE_SIZE } from "./constants";
 import { tileColor, type Viewport } from "./renderer";
+import { getBuildingDefinition } from "../sim/engine";
 import type { GameState, MapDef, Vec2 } from "../sim/types";
 
 export interface MinimapLayout {
@@ -63,6 +64,27 @@ export function drawMinimap(
         ctx.fillRect(drawX, drawY, drawSize, drawSize);
       }
     }
+  }
+
+  for (const building of state.buildings) {
+    const definition = getBuildingDefinition(building.defId);
+    if (!definition) {
+      continue;
+    }
+    const centerX = building.pos.x + definition.size.x / 2;
+    const centerY = building.pos.y + definition.size.y / 2;
+    const fogX = Math.max(0, Math.min(map.width - 1, Math.floor(centerX)));
+    const fogY = Math.max(0, Math.min(map.height - 1, Math.floor(centerY)));
+    if (building.faction !== PLAYER_FACTION && state.fog.dogs[fogY * map.width + fogX] === "hidden") {
+      continue;
+    }
+    ctx.fillStyle = building.faction === "dogs" ? "#b86f32" : "#9064bd";
+    ctx.fillRect(
+      layout.x + building.pos.x * layout.scale,
+      layout.y + building.pos.y * layout.scale,
+      Math.max(2, definition.size.x * layout.scale),
+      Math.max(2, definition.size.y * layout.scale),
+    );
   }
 
   for (const unit of state.units) {
