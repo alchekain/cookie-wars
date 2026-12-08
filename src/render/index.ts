@@ -15,7 +15,6 @@ import {
 } from "./minimap";
 import { renderGame, type PlacementGhost, type Viewport } from "./renderer";
 import {
-  createInitialGameState,
   getBuildingAt,
   getBuildingDefinition,
   getUnitDefinition,
@@ -23,11 +22,26 @@ import {
   placeBuilding,
   queueUnitTraining,
   SECONDS_PER_TICK,
-  step,
   validateBuildingPlacement,
 } from "../sim/engine";
 import buildingsJson from "../data/buildings.json";
-import type { Building, BuildingDef, Cost, Unit, Vec2 } from "../sim/types";
+import { createAiControllerState, stepWithAi, type AiControllerState } from "../sim/ai";
+import {
+  createMissionGameState,
+  evaluateMissionOutcome,
+  getMissionDefinition,
+  listMissionDefinitions,
+  type MissionOutcome,
+} from "../sim/missions";
+import type {
+  Building,
+  BuildingDef,
+  Cost,
+  DifficultyId,
+  MissionDefinition,
+  Unit,
+  Vec2,
+} from "../sim/types";
 
 const PLAYER_FACTION = "dogs" as const;
 const KEYBOARD_PAN_SPEED_SCREEN_PX = 520;
@@ -116,6 +130,53 @@ export function bootstrap(root: HTMLElement): void {
 
   root.appendChild(hud);
 
+  const startOverlay = document.createElement("div");
+  startOverlay.style.position = "absolute";
+  startOverlay.style.inset = "0";
+  startOverlay.style.zIndex = "5";
+  startOverlay.style.display = "flex";
+  startOverlay.style.alignItems = "center";
+  startOverlay.style.justifyContent = "center";
+  startOverlay.style.background = "linear-gradient(rgba(35, 21, 13, 0.94), rgba(55, 34, 18, 0.96))";
+  startOverlay.style.fontFamily = "system-ui, sans-serif";
+  startOverlay.style.color = "#fff6d8";
+
+  const menuCard = document.createElement("div");
+  menuCard.style.width = "min(720px, calc(100% - 32px))";
+  menuCard.style.maxHeight = "calc(100% - 32px)";
+  menuCard.style.overflow = "auto";
+  menuCard.style.boxSizing = "border-box";
+  menuCard.style.padding = "22px";
+  menuCard.style.border = "2px solid rgba(255, 226, 143, 0.72)";
+  menuCard.style.borderRadius = "14px";
+  menuCard.style.background = "rgba(58, 35, 20, 0.96)";
+  menuCard.style.boxShadow = "0 18px 50px rgba(0, 0, 0, 0.45)";
+  startOverlay.appendChild(menuCard);
+  root.appendChild(startOverlay);
+
+  const endOverlay = document.createElement("div");
+  endOverlay.style.position = "absolute";
+  endOverlay.style.inset = "0";
+  endOverlay.style.zIndex = "6";
+  endOverlay.style.display = "none";
+  endOverlay.style.alignItems = "center";
+  endOverlay.style.justifyContent = "center";
+  endOverlay.style.background = "rgba(24, 15, 10, 0.66)";
+  endOverlay.style.fontFamily = "system-ui, sans-serif";
+
+  const endCard = document.createElement("div");
+  endCard.style.width = "min(470px, calc(100% - 32px))";
+  endCard.style.boxSizing = "border-box";
+  endCard.style.padding = "22px";
+  endCard.style.border = "2px solid rgba(255, 226, 143, 0.78)";
+  endCard.style.borderRadius = "14px";
+  endCard.style.color = "#fff6d8";
+  endCard.style.background = "rgba(62, 38, 21, 0.98)";
+  endCard.style.textAlign = "center";
+  endCard.style.boxShadow = "0 18px 50px rgba(0, 0, 0, 0.48)";
+  endOverlay.appendChild(endCard);
+  root.appendChild(endOverlay);
+
   let viewport: Viewport = { width: 800, height: 600 };
   let pixelRatio = 1;
 
@@ -133,7 +194,12 @@ export function bootstrap(root: HTMLElement): void {
 
   resizeCanvas();
 
-  let state = createInitialGameState();
+  let currentMission: MissionDefinition = getMissionDefinition("01") ?? listMissionDefinitions()[0];
+  let currentDifficulty: DifficultyId = currentMission.aiDifficulty;
+  let state = createMissionGameState(currentMission);
+  let aiState: AiControllerState = createAiControllerState(currentDifficulty, currentMission.aiFaction, currentMission.playerFaction);
+  let gameStarted = false;
+  let outcome: MissionOutcome = "playing";
   const worldWidth = state.map.width * TILE_SIZE;
   const worldHeight = state.map.height * TILE_SIZE;
   const [dogsStart] = state.map.startPositions;
@@ -147,13 +213,215 @@ export function bootstrap(root: HTMLElement): void {
     worldHeight,
   );
 
-  let selectedUnitIds: ReadonlySet<number> = new Set(state.units.map((unit) => unit.id));
+  let selectedUnitIds: ReadonlySet<number> = new Set(
+    state.units.filter((unit) => unit.faction === PLAYER_FACTION).map((unit) => unit.id),
+  );
   let selectedBuildingId: number | null = null;
   let placementMode: PlacementMode | null = null;
   let mouseScreen: ScreenPoint | null = null;
   let selectionDragStart: ScreenPoint | null = null;
   let selectionDragCurrent: ScreenPoint | null = null;
   let actionSignature = "";
+  let menuMissionId = currentMission.id;
+  let menuDifficulty: DifficultyId = currentDifficulty;
+
+  function centerCameraOnPlayerStart(): void {
+    const start = state.map.startPositions[0];
+    camera = centerCameraAtWorld(
+      camera,
+      (start.x + 0.5) * TILE_SIZE,
+      (start.y + 0.5) * TILE_SIZE,
+      viewport.width,
+      viewport.height,
+      worldWidth,
+      worldHeight,
+    );
+  }
+
+  function startMission(missionId: string, difficulty: DifficultyId): void {
+    const mission = getMissionDefinition(missionId);
+    if (!mission) {
+      return;
+    }
+    currentMission = mission;
+    currentDifficulty = difficulty;
+    state = createMissionGameState(mission);
+    aiState = createAiControllerState(difficulty, mission.aiFaction, mission.playerFaction);
+    outcome = "playing";
+    gameStarted = true;
+    placementMode = null;
+    selectedBuildingId = null;
+    selectedUnitIds = new Set(
+      state.units.filter((unit) => unit.faction === PLAYER_FACTION).map((unit) => unit.id),
+    );
+    actionSignature = "";
+    centerCameraOnPlayerStart();
+    startOverlay.style.display = "none";
+    endOverlay.style.display = "none";
+  }
+
+  function renderStartMenu(): void {
+    const missions = listMissionDefinitions();
+    const selectedMission = getMissionDefinition(menuMissionId) ?? missions[0];
+    menuMissionId = selectedMission.id;
+
+    const title = document.createElement("h1");
+    title.textContent = "Война за печеньки";
+    title.style.margin = "0 0 4px";
+    title.style.fontSize = "30px";
+
+    const subtitle = document.createElement("div");
+    subtitle.textContent = "Добрая стратегия без грустных концов: все устают, но никто не пропадает.";
+    subtitle.style.marginBottom = "16px";
+    subtitle.style.color = "#f4dba6";
+
+    const missionLabel = document.createElement("div");
+    missionLabel.textContent = "Выбери миссию";
+    missionLabel.style.fontWeight = "800";
+    missionLabel.style.margin = "8px 0 6px";
+
+    const missionButtons = document.createElement("div");
+    missionButtons.style.display = "grid";
+    missionButtons.style.gap = "6px";
+    for (const mission of missions) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = `${mission.id}. ${mission.title}`;
+      button.style.textAlign = "left";
+      button.style.border = mission.id === menuMissionId ? "2px solid #ffe875" : "1px solid rgba(255, 226, 143, 0.42)";
+      button.style.borderRadius = "8px";
+      button.style.padding = "8px 10px";
+      button.style.color = "#fff6d8";
+      button.style.background = mission.id === menuMissionId ? "rgba(129, 78, 31, 0.96)" : "rgba(43, 28, 18, 0.9)";
+      button.style.cursor = "pointer";
+      button.addEventListener("click", () => {
+        menuMissionId = mission.id;
+        renderStartMenu();
+      });
+      missionButtons.appendChild(button);
+    }
+
+    const difficultyLabel = document.createElement("div");
+    difficultyLabel.textContent = "Выбери сложность";
+    difficultyLabel.style.fontWeight = "800";
+    difficultyLabel.style.margin = "14px 0 6px";
+
+    const difficultyButtons = document.createElement("div");
+    difficultyButtons.style.display = "flex";
+    difficultyButtons.style.gap = "8px";
+    const difficulties: Array<{ id: DifficultyId; name: string }> = [
+      { id: "easy", name: "Лёгкий" },
+      { id: "normal", name: "Обычный" },
+      { id: "hard", name: "Сложный" },
+    ];
+    for (const difficulty of difficulties) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = difficulty.name;
+      button.style.border = difficulty.id === menuDifficulty ? "2px solid #ffe875" : "1px solid rgba(255, 226, 143, 0.42)";
+      button.style.borderRadius = "8px";
+      button.style.padding = "8px 12px";
+      button.style.color = "#fff6d8";
+      button.style.background = difficulty.id === menuDifficulty ? "rgba(129, 78, 31, 0.96)" : "rgba(43, 28, 18, 0.9)";
+      button.style.cursor = "pointer";
+      button.addEventListener("click", () => {
+        menuDifficulty = difficulty.id;
+        renderStartMenu();
+      });
+      difficultyButtons.appendChild(button);
+    }
+
+    const briefing = document.createElement("p");
+    briefing.textContent = selectedMission.briefing;
+    briefing.style.lineHeight = "1.45";
+    briefing.style.padding = "10px 12px";
+    briefing.style.borderRadius = "8px";
+    briefing.style.background = "rgba(30, 20, 14, 0.62)";
+
+    const startButton = document.createElement("button");
+    startButton.type = "button";
+    startButton.textContent = "Начать приключение";
+    startButton.style.border = "0";
+    startButton.style.borderRadius = "10px";
+    startButton.style.padding = "11px 18px";
+    startButton.style.color = "#3a2210";
+    startButton.style.background = "#ffd966";
+    startButton.style.fontWeight = "900";
+    startButton.style.fontSize = "16px";
+    startButton.style.cursor = "pointer";
+    startButton.addEventListener("click", () => startMission(menuMissionId, menuDifficulty));
+
+    menuCard.replaceChildren(
+      title,
+      subtitle,
+      missionLabel,
+      missionButtons,
+      difficultyLabel,
+      difficultyButtons,
+      briefing,
+      startButton,
+    );
+  }
+
+  function showEndModal(result: Exclude<MissionOutcome, "playing">): void {
+    const victory = result === "victory";
+    const title = document.createElement("h2");
+    title.textContent = victory ? currentMission.victory.title : currentMission.defeat.title;
+    title.style.margin = "0 0 8px";
+
+    const text = document.createElement("p");
+    text.textContent = victory ? currentMission.victory.text : currentMission.defeat.text;
+    text.style.lineHeight = "1.45";
+
+    const buttons = document.createElement("div");
+    buttons.style.display = "flex";
+    buttons.style.justifyContent = "center";
+    buttons.style.gap = "10px";
+
+    const retryButton = document.createElement("button");
+    retryButton.type = "button";
+    retryButton.textContent = victory ? "Играть ещё раз" : "Попробовать снова";
+    retryButton.style.border = "0";
+    retryButton.style.borderRadius = "9px";
+    retryButton.style.padding = "9px 13px";
+    retryButton.style.color = "#3a2210";
+    retryButton.style.background = "#ffd966";
+    retryButton.style.fontWeight = "800";
+    retryButton.style.cursor = "pointer";
+    retryButton.addEventListener("click", () => startMission(currentMission.id, currentDifficulty));
+
+    const menuButton = document.createElement("button");
+    menuButton.type = "button";
+    menuButton.textContent = "Выбрать миссию";
+    menuButton.style.border = "1px solid rgba(255, 226, 143, 0.55)";
+    menuButton.style.borderRadius = "9px";
+    menuButton.style.padding = "9px 13px";
+    menuButton.style.color = "#fff6d8";
+    menuButton.style.background = "rgba(43, 28, 18, 0.9)";
+    menuButton.style.cursor = "pointer";
+    menuButton.addEventListener("click", () => {
+      gameStarted = false;
+      endOverlay.style.display = "none";
+      startOverlay.style.display = "flex";
+      renderStartMenu();
+    });
+
+    buttons.replaceChildren(retryButton, menuButton);
+    endCard.replaceChildren(title, text, buttons);
+    endOverlay.style.display = "flex";
+  }
+
+  function updateMissionOutcome(): void {
+    if (!gameStarted || outcome !== "playing") {
+      return;
+    }
+    const result = evaluateMissionOutcome(state, currentMission);
+    if (result === "playing") {
+      return;
+    }
+    outcome = result;
+    showEndModal(result);
+  }
 
   function clampCurrentCamera(): void {
     camera = clampCamera(camera, viewport.width, viewport.height, worldWidth, worldHeight);
@@ -597,10 +865,15 @@ export function bootstrap(root: HTMLElement): void {
     accumulatorSeconds += deltaSeconds;
 
     while (accumulatorSeconds >= SECONDS_PER_TICK) {
-      state = step(state);
+      if (gameStarted && outcome === "playing") {
+        const controlled = stepWithAi(state, aiState);
+        state = controlled.state;
+        aiState = controlled.aiState;
+      }
       accumulatorSeconds -= SECONDS_PER_TICK;
     }
 
+    updateMissionOutcome();
     updateKeyboardCamera(deltaSeconds);
     syncHud();
     renderGame(ctx, state, camera, viewport, {
@@ -623,5 +896,6 @@ export function bootstrap(root: HTMLElement): void {
 
   clampCurrentCamera();
   syncHud();
+  renderStartMenu();
   requestAnimationFrame(frame);
 }

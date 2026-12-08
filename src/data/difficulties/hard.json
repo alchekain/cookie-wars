@@ -1,0 +1,10 @@
+{
+  "id": "hard",
+  "name": "Сложный",
+  "gatherSpeedMultiplier": 1.25,
+  "workerCap": 5,
+  "buildCadenceTicks": 70,
+  "initialWaveDelayTicks": 450,
+  "waveIntervalTicks": 650,
+  "waveSize": 5
+}

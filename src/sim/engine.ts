@@ -93,7 +93,7 @@ function refreshFog(state: GameState): GameState {
   };
 }
 
-function makeUnit(id: number, defId: string, faction: Faction, pos: Vec2): Unit {
+export function makeUnit(id: number, defId: string, faction: Faction, pos: Vec2): Unit {
   const definition = getUnitDefinition(defId);
   if (!definition) {
     throw new Error(`Неизвестный юнит: ${defId}`);
@@ -115,7 +115,7 @@ function makeUnit(id: number, defId: string, faction: Faction, pos: Vec2): Unit 
   };
 }
 
-function makeBuilding(
+export function makeBuilding(
   id: number,
   defId: string,
   faction: Faction,
@@ -186,6 +186,11 @@ function withDerivedSupply(state: GameState): GameState {
     return state;
   }
   return { ...state, resources };
+}
+
+/** Пересчитывает supply и туман войны для вручную собранного состояния. */
+export function finalizeGameState(state: GameState): GameState {
+  return refreshFog(withDerivedSupply(state));
 }
 
 /** Создаёт детерминированное стартовое состояние экономики M2. */
@@ -923,7 +928,8 @@ function addCargoToResources(state: GameState, faction: Faction, cargoType: Reso
 
 function processHarvestOrder(state: GameState, unit: Unit, order: HarvestOrder): GameState {
   const definition = getUnitDefinition(unit.defId);
-  if (!definition || definition.gatherRate <= 0 || definition.carryCapacity <= 0) {
+  const effectiveGatherRate = definition ? definition.gatherRate * (unit.gatherRateMultiplier ?? 1) : 0;
+  if (!definition || effectiveGatherRate <= 0 || definition.carryCapacity <= 0) {
     return replaceUnit(state, clearUnitOrder({ ...unit, status: "idle" }));
   }
 
@@ -932,7 +938,7 @@ function processHarvestOrder(state: GameState, unit: Unit, order: HarvestOrder):
       return state;
     }
     if (sameTile(unit.pos, order.resourcePos)) {
-      const gatherTicks = Math.max(1, Math.ceil(definition.carryCapacity / definition.gatherRate));
+      const gatherTicks = Math.max(1, Math.ceil(definition.carryCapacity / effectiveGatherRate));
       return replaceUnit(state, {
         ...unit,
         status: "working",

@@ -205,6 +205,8 @@ export interface Unit {
   slowUntilTick: number;
   /** Множитель скорости, пока активно замедление. */
   slowMultiplier: number;
+  /** Индивидуальный множитель скорости сбора (используется ИИ). */
+  gatherRateMultiplier?: number;
 }
 
 /** Один элемент очереди найма в здании. */
@@ -264,6 +266,89 @@ export interface PlayerResources {
   materials: number;
   supplyUsed: number;
   supplyMax: number;
+}
+
+export type DifficultyId = "easy" | "normal" | "hard";
+
+/** Настройки одного уровня сложности ИИ. */
+export interface DifficultyDef {
+  id: DifficultyId;
+  name: string;
+  gatherSpeedMultiplier: number;
+  workerCap: number;
+  buildCadenceTicks: number;
+  initialWaveDelayTicks: number;
+  waveIntervalTicks: number;
+  waveSize: number;
+}
+
+/** Прямоугольная или круглая область ландшафта в миссии. */
+export interface MissionTerrainRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface MissionTerrainCircle {
+  x: number;
+  y: number;
+  radius: number;
+}
+
+export interface MissionResourceCluster {
+  type: Extract<ResourceType, "cookies" | "materials">;
+  x: number;
+  y: number;
+}
+
+export interface MissionMapSpec {
+  width: number;
+  height: number;
+  playerStart: Vec2;
+  aiStart: Vec2;
+  waterRects: MissionTerrainRect[];
+  waterCircles: MissionTerrainCircle[];
+  roads: MissionTerrainRect[];
+  resourceClusters: MissionResourceCluster[];
+}
+
+export interface MissionEntityPlacement {
+  defId: string;
+  x: number;
+  y: number;
+}
+
+export type MissionObjective =
+  | { type: "resources"; cookies: number; materials: number }
+  | { type: "buildingCount"; kind: BuildingKind; count: number }
+  | { type: "unitCount"; role: UnitRole; count: number }
+  | { type: "visibleTiles"; count: number }
+  | { type: "tiredEnemyUnits"; count: number }
+  | { type: "collapsedEnemyBuildings"; count: number }
+  | { type: "enemyBuildingsRemaining"; count: number };
+
+export interface MissionDefinition {
+  id: string;
+  title: string;
+  briefing: string;
+  playerFaction: Faction;
+  aiFaction: Faction;
+  aiDifficulty: DifficultyId;
+  map: MissionMapSpec;
+  startingResources: Record<Faction, Cost>;
+  startingUnits: MissionEntityPlacement[];
+  startingBuildings: MissionEntityPlacement[];
+  victory: {
+    title: string;
+    text: string;
+    objectives: MissionObjective[];
+  };
+  defeat: {
+    type: "townhall" | "units";
+    title: string;
+    text: string;
+  };
 }
 
 /** Полное состояние симуляции на текущий тик. */

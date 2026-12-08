@@ -1,0 +1,10 @@
+{
+  "id": "easy",
+  "name": "Лёгкий",
+  "gatherSpeedMultiplier": 0.8,
+  "workerCap": 3,
+  "buildCadenceTicks": 140,
+  "initialWaveDelayTicks": 1000,
+  "waveIntervalTicks": 1400,
+  "waveSize": 1
+}

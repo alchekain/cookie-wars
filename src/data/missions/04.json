@@ -1,0 +1,71 @@
+{
+  "id": "04",
+  "title": "Осада мягкой крепости",
+  "briefing": "У котиков есть мягкая крепость с башнями и клубочками. Мастерская поможет пёсикам сделать мячикомёты и хитрые ловушки-косточки. Вперёд, к самой вежливой осаде на свете!",
+  "playerFaction": "dogs",
+  "aiFaction": "cats",
+  "aiDifficulty": "normal",
+  "map": {
+    "width": 64,
+    "height": 64,
+    "playerStart": { "x": 5, "y": 5 },
+    "aiStart": { "x": 58, "y": 58 },
+    "waterRects": [{ "x": 29, "y": 0, "width": 2, "height": 64 }],
+    "waterCircles": [
+      { "x": 43, "y": 22, "radius": 3 },
+      { "x": 19, "y": 44, "radius": 3 }
+    ],
+    "roads": [
+      { "x": 0, "y": 32, "width": 64, "height": 1 },
+      { "x": 5, "y": 8, "width": 18, "height": 1 },
+      { "x": 42, "y": 54, "width": 17, "height": 1 },
+      { "x": 46, "y": 42, "width": 10, "height": 1 }
+    ],
+    "resourceClusters": [
+      { "type": "cookies", "x": 10, "y": 6 },
+      { "type": "materials", "x": 5, "y": 12 },
+      { "type": "cookies", "x": 20, "y": 38 },
+      { "type": "materials", "x": 15, "y": 24 },
+      { "type": "cookies", "x": 53, "y": 55 },
+      { "type": "materials", "x": 58, "y": 50 }
+    ]
+  },
+  "startingResources": {
+    "dogs": { "cookies": 280, "materials": 240 },
+    "cats": { "cookies": 320, "materials": 280 }
+  },
+  "startingUnits": [
+    { "defId": "dog_builder", "x": 8, "y": 4 },
+    { "defId": "dog_builder", "x": 8, "y": 5 },
+    { "defId": "dog_builder", "x": 9, "y": 4 },
+    { "defId": "dog_defender", "x": 9, "y": 5 },
+    { "defId": "cat_builder", "x": 54, "y": 55 },
+    { "defId": "cat_builder", "x": 54, "y": 56 },
+    { "defId": "cat_defender", "x": 44, "y": 42 },
+    { "defId": "cat_defender", "x": 48, "y": 43 },
+    { "defId": "cat_ranged", "x": 46, "y": 44 }
+  ],
+  "startingBuildings": [
+    { "defId": "dog_townhall", "x": 3, "y": 3 },
+    { "defId": "cat_townhall", "x": 56, "y": 56 },
+    { "defId": "cat_tower", "x": 43, "y": 40 },
+    { "defId": "cat_tower", "x": 48, "y": 40 },
+    { "defId": "cat_house", "x": 45, "y": 45 },
+    { "defId": "cat_workshop", "x": 51, "y": 43 }
+  ],
+  "victory": {
+    "title": "Мягкая крепость сложена!",
+    "text": "Мячикомёты и хитрюги справились без единой царапинки. Котики ушли отдыхать, а пёсики герои!",
+    "objectives": [
+      { "type": "buildingCount", "kind": "workshop", "count": 1 },
+      { "type": "unitCount", "role": "ranged", "count": 2 },
+      { "type": "unitCount", "role": "trickster", "count": 1 },
+      { "type": "collapsedEnemyBuildings", "count": 4 }
+    ]
+  },
+  "defeat": {
+    "type": "townhall",
+    "title": "Крепость оказалась хитрой",
+    "text": "Ратуша устала. Построй мастерскую, возьми больше друзей и попробуй ещё раз!"
+  }
+}

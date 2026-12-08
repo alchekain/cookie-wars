@@ -1,0 +1,10 @@
+{
+  "id": "normal",
+  "name": "Обычный",
+  "gatherSpeedMultiplier": 1,
+  "workerCap": 4,
+  "buildCadenceTicks": 100,
+  "initialWaveDelayTicks": 700,
+  "waveIntervalTicks": 950,
+  "waveSize": 3
+}

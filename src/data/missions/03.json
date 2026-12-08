@@ -1,0 +1,62 @@
+{
+  "id": "03",
+  "title": "Кошачий аванпост",
+  "briefing": "Котики поставили маленький аванпост у моста и прячут там свои печеньки. Построй школу, позови охранников и докторов, а потом вежливо попроси аванпост сложиться на отдых.",
+  "playerFaction": "dogs",
+  "aiFaction": "cats",
+  "aiDifficulty": "normal",
+  "map": {
+    "width": 64,
+    "height": 64,
+    "playerStart": { "x": 5, "y": 5 },
+    "aiStart": { "x": 58, "y": 58 },
+    "waterRects": [{ "x": 30, "y": 0, "width": 3, "height": 64 }],
+    "waterCircles": [],
+    "roads": [
+      { "x": 0, "y": 32, "width": 64, "height": 1 },
+      { "x": 5, "y": 8, "width": 18, "height": 1 },
+      { "x": 42, "y": 54, "width": 17, "height": 1 }
+    ],
+    "resourceClusters": [
+      { "type": "cookies", "x": 10, "y": 6 },
+      { "type": "materials", "x": 5, "y": 12 },
+      { "type": "cookies", "x": 20, "y": 38 },
+      { "type": "cookies", "x": 53, "y": 55 },
+      { "type": "materials", "x": 58, "y": 50 }
+    ]
+  },
+  "startingResources": {
+    "dogs": { "cookies": 220, "materials": 180 },
+    "cats": { "cookies": 260, "materials": 220 }
+  },
+  "startingUnits": [
+    { "defId": "dog_builder", "x": 8, "y": 4 },
+    { "defId": "dog_builder", "x": 8, "y": 5 },
+    { "defId": "dog_builder", "x": 9, "y": 4 },
+    { "defId": "cat_builder", "x": 54, "y": 55 },
+    { "defId": "cat_builder", "x": 54, "y": 56 },
+    { "defId": "cat_defender", "x": 38, "y": 33 },
+    { "defId": "cat_defender", "x": 52, "y": 55 }
+  ],
+  "startingBuildings": [
+    { "defId": "dog_townhall", "x": 3, "y": 3 },
+    { "defId": "cat_townhall", "x": 56, "y": 56 },
+    { "defId": "cat_tower", "x": 35, "y": 30 },
+    { "defId": "cat_house", "x": 38, "y": 30 }
+  ],
+  "victory": {
+    "title": "Аванпост отдыхает!",
+    "text": "Пёсики построили школу, подружились с докторами и аккуратно убрали кошачий аванпост. Молодцы!",
+    "objectives": [
+      { "type": "buildingCount", "kind": "school", "count": 1 },
+      { "type": "unitCount", "role": "defender", "count": 2 },
+      { "type": "unitCount", "role": "healer", "count": 1 },
+      { "type": "collapsedEnemyBuildings", "count": 2 }
+    ]
+  },
+  "defeat": {
+    "type": "townhall",
+    "title": "Школа позовёт снова",
+    "text": "Ратуша устала. Собери друзей, построй школу чуть раньше и попробуй ещё раз!"
+  }
+}
