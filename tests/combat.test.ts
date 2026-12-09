@@ -162,6 +162,16 @@ describe("дружеский бой и способности M3", () => {
     expect(state.units[0].hp).toBeLessThan(enemy.hp);
   });
 
+  it("ближний боец подходит к стороне здания, а не застревает на дальнем углу", () => {
+    const attacker = makeUnit(1, "dog_defender", { x: 5, y: 5 });
+    const house = makeBuilding(1, "cat_house", { x: 7, y: 7 });
+    let state = orderAttack(createCombatState([attacker], [house]), [1], "building", 1);
+
+    expect(state.units[0].target).not.toEqual({ x: 6, y: 6 });
+    state = stepUntil(state, (current) => current.buildings[0].hp < house.hp, 500);
+    expect(state.buildings[0].hp).toBeLessThan(house.hp);
+  });
+
   it("здание при 0 HP аккуратно складывается, а затем чисто убирается с карты", () => {
     const attacker = makeUnit(1, "dog_ranged", { x: 5, y: 5 });
     const house = { ...makeBuilding(1, "cat_house", { x: 7, y: 5 }), hp: 5 };

@@ -512,12 +512,18 @@ function assignMovementToBuildingAdjacency(
   unit: Unit,
   building: Building,
   order: UnitOrder,
+  maxDistanceToBuilding?: number,
 ): Unit | null {
   const blocked = blockedBuildingTiles(state);
   const candidates = adjacentBuildingCandidates(building)
     .filter((tile) => {
       const index = tileIndex(state.map, tile.x, tile.y);
-      return index >= 0 && !blocked.has(index) && isWalkable(state.map, tile);
+      return (
+        index >= 0 &&
+        !blocked.has(index) &&
+        isWalkable(state.map, tile) &&
+        (maxDistanceToBuilding === undefined || distanceToBuilding(tile, building) <= maxDistanceToBuilding + 1e-9)
+      );
     })
     .sort(compareByDistanceThenTile(unit.pos));
 
@@ -651,7 +657,7 @@ export function orderAttack(
     let moved: Unit | null = null;
     if (targetKind === "building") {
       const target = next.buildings.find((building) => building.id === targetId);
-      moved = target ? assignMovementToBuildingAdjacency(next, unit, target, order) : null;
+      moved = target ? assignMovementToBuildingAdjacency(next, unit, target, order, definition.attackRange) : null;
     } else {
       moved = assignMovement(next, unit, targetInfo.pos, order);
     }
@@ -1223,7 +1229,11 @@ function processAttackOrder(state: GameState, unit: Unit, order: AttackOrder): G
   }
   if (order.targetKind === "building") {
     const target = state.buildings.find((building) => building.id === order.targetId);
-    return target ? routeUnitToBuilding(state, unit, target, order) : state;
+    if (!target) {
+      return state;
+    }
+    const moved = assignMovementToBuildingAdjacency(state, unit, target, order, definition.attackRange);
+    return moved ? replaceUnit(state, moved) : replaceUnit(state, clearUnitOrder({ ...unit, status: "idle" }));
   }
   return routeUnitToTile(state, unit, targetInfo.pos, order);
 }
