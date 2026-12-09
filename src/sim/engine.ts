@@ -686,7 +686,11 @@ export function orderContextCommand(state: GameState, unitIds: readonly number[]
   const tile = getTile(state.map, tilePos);
   const enemyUnit = state.units.find(
     (candidate) =>
-      units.some((unit) => unit.faction !== candidate.faction) &&
+      units.some(
+        (unit) =>
+          unit.faction !== candidate.faction &&
+          state.fog[unit.faction][tileIndex(state.map, tilePos.x, tilePos.y)] === "visible",
+      ) &&
       isTargetableUnit(candidate) &&
       Math.floor(candidate.pos.x + 0.5) === tilePos.x &&
       Math.floor(candidate.pos.y + 0.5) === tilePos.y,

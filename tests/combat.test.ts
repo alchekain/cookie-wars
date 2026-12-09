@@ -7,7 +7,7 @@ import {
   step,
 } from "../src/sim/engine";
 import { createFogGrid } from "../src/sim/fog";
-import { createFilledMap } from "../src/sim/map";
+import { createFilledMap, tileIndex } from "../src/sim/map";
 import type { Building, GameState, Unit, Vec2 } from "../src/sim/types";
 
 function makeUnit(id: number, defId: string, pos: Vec2): Unit {
@@ -169,6 +169,24 @@ describe("дружеский бой и способности M3", () => {
     const state = orderContextCommand(createCombatState([attacker, movingEnemy]), [1], { x: 8, y: 5 });
 
     expect(state.units[0].order).toEqual({ type: "attack", targetKind: "unit", targetId: 2 });
+  });
+
+  it("контекстный приказ не находит врага в неразведанном тумане войны", () => {
+    const attacker = makeUnit(1, "dog_defender", { x: 5, y: 5 });
+    const hiddenEnemy = makeUnit(2, "cat_scout", { x: 8, y: 5 });
+    const initial = createCombatState([attacker, hiddenEnemy]);
+    const hiddenState: GameState = {
+      ...initial,
+      fog: {
+        ...initial.fog,
+        dogs: initial.fog.dogs.map((value, index) =>
+          index === tileIndex(initial.map, 8, 5) ? "hidden" : value,
+        ),
+      },
+    };
+    const state = orderContextCommand(hiddenState, [1], { x: 8, y: 5 });
+
+    expect(state.units[0].order?.type).toBe("move");
   });
 
   it("ближний боец подходит к стороне здания, а не застревает на дальнем углу", () => {
