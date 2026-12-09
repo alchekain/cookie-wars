@@ -206,7 +206,7 @@ function assignHarvesters(state: GameState, faction: Faction): GameState {
   return next;
 }
 
-function trainAiUnits(state: GameState, faction: Faction, difficulty: DifficultyDef): GameState {
+function trainAiUnits(state: GameState, faction: Faction, difficulty: DifficultyDef, thinkIndex: number): GameState {
   let next = state;
   const prefix = faction === "dogs" ? "dog" : "cat";
   const builders = factionBuilders(next, faction).length;
@@ -229,13 +229,13 @@ function trainAiUnits(state: GameState, faction: Faction, difficulty: Difficulty
     `${prefix}_ranged`,
     `${prefix}_trickster`,
   ];
-  const unitDefId = trainingCycle[next.tick % trainingCycle.length];
+  const unitDefId = trainingCycle[thinkIndex % trainingCycle.length];
   return tryTrain(next, faction, unitDefId);
 }
 
-function think(state: GameState, faction: Faction, difficulty: DifficultyDef): GameState {
+function think(state: GameState, faction: Faction, difficulty: DifficultyDef, thinkIndex: number): GameState {
   let next = assignHarvesters(state, faction);
-  next = trainAiUnits(next, faction, difficulty);
+  next = trainAiUnits(next, faction, difficulty, thinkIndex);
 
   const resources = next.resources[faction];
   if (resources.supplyMax - resources.supplyUsed <= 2) {
@@ -314,7 +314,8 @@ export function runAi(
   let nextAiState = aiState;
 
   if (state.tick >= nextAiState.nextThinkTick) {
-    next = think(next, aiState.faction, difficulty);
+    const thinkIndex = Math.floor(nextAiState.nextThinkTick / difficulty.buildCadenceTicks);
+    next = think(next, aiState.faction, difficulty, thinkIndex);
     nextAiState = {
       ...nextAiState,
       nextThinkTick: nextAiState.nextThinkTick + difficulty.buildCadenceTicks,

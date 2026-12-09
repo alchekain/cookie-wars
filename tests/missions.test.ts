@@ -3,8 +3,8 @@ import { readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import buildings from "../src/data/buildings.json";
 import units from "../src/data/units.json";
-import { createAiControllerState, stepWithAi } from "../src/sim/ai";
-import { getUnitDefinition } from "../src/sim/engine";
+import { createAiControllerState, runAi, stepWithAi } from "../src/sim/ai";
+import { getUnitDefinition, makeBuilding } from "../src/sim/engine";
 import { getTile, tileIndex } from "../src/sim/map";
 import {
   createMissionGameState,
@@ -146,6 +146,37 @@ describe("ИИ-противник M4", () => {
     );
     expect(catBuilders.some((unit) => unit.order?.type === "harvest" || unit.order?.type === "construct")).toBe(true);
     expect(result.state.buildings.filter((building) => building.faction === "cats").length).toBeGreaterThan(1);
+  });
+
+  it("по очереди обучает разные боевые роли, а не только охранников", () => {
+    const mission = getMissionDefinition("01");
+    expect(mission).toBeDefined();
+    const base = createMissionGameState(mission!);
+    const withProduction: GameState = {
+      ...base,
+      buildings: [
+        ...base.buildings,
+        makeBuilding(100, "cat_school", "cats", { x: 45, y: 55 }, false),
+        makeBuilding(101, "cat_workshop", "cats", { x: 45, y: 50 }, false),
+      ],
+      resources: {
+        ...base.resources,
+        cats: { ...base.resources.cats, cookies: 999, materials: 999, supplyMax: 99 },
+      },
+    };
+    const expectedRoles = ["cat_defender", "cat_scout", "cat_healer", "cat_ranged", "cat_trickster"];
+
+    for (const [thinkIndex, expectedDefId] of expectedRoles.entries()) {
+      const tick = thinkIndex * 100;
+      const result = runAi(
+        { ...withProduction, tick },
+        { ...createAiControllerState("normal", "cats", "dogs"), nextThinkTick: tick },
+      );
+      const queued = result.state.buildings.flatMap((building) =>
+        building.trainingQueue.map((job) => job.unitDefId),
+      );
+      expect(queued, `think ${thinkIndex}`).toContain(expectedDefId);
+    }
   });
 
   it("со временем обучает новых юнитов", () => {
