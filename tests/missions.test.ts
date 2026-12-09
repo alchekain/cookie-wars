@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import buildings from "../src/data/buildings.json";
 import units from "../src/data/units.json";
 import { createAiControllerState, runAi, stepWithAi } from "../src/sim/ai";
-import { getUnitDefinition, makeBuilding } from "../src/sim/engine";
+import { getUnitDefinition, makeBuilding, makeUnit } from "../src/sim/engine";
 import { getTile, tileIndex } from "../src/sim/map";
 import {
   createMissionGameState,
@@ -190,6 +190,38 @@ describe("ИИ-противник M4", () => {
       (building) => building.faction === "cats" && building.trainingQueue.length > 0,
     );
     expect(cats.length > initialCatUnits || queued).toBe(true);
+  });
+
+  it("не ставит второй домик, пока первый ещё строится", () => {
+    const mission = getMissionDefinition("01");
+    expect(mission).toBeDefined();
+    const base = createMissionGameState(mission!);
+    const supplyLimited: GameState = {
+      ...base,
+      units: [
+        ...base.units,
+        makeUnit(100, "cat_defender", "cats", { x: 52, y: 55 }),
+        makeUnit(101, "cat_defender", "cats", { x: 52, y: 56 }),
+        makeUnit(102, "cat_defender", "cats", { x: 52, y: 57 }),
+        makeUnit(103, "cat_defender", "cats", { x: 52, y: 58 }),
+        makeUnit(104, "cat_defender", "cats", { x: 53, y: 58 }),
+      ],
+      resources: {
+        ...base.resources,
+        cats: { ...base.resources.cats, cookies: 999, materials: 999 },
+      },
+    };
+    const ai = createAiControllerState("hard", "cats", "dogs");
+    const first = runAi(supplyLimited, ai).state;
+    const second = runAi(first, ai).state;
+    const housesUnderConstruction = second.buildings.filter(
+      (building) =>
+        building.faction === "cats" &&
+        building.underConstruction &&
+        building.defId === "cat_house",
+    );
+
+    expect(housesUnderConstruction).toHaveLength(1);
   });
 
   it("запускает боевую волну к базе игрока", () => {

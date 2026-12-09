@@ -105,6 +105,16 @@ function hasKindIncludingConstruction(state: GameState, faction: Faction, kind: 
   );
 }
 
+function hasUnderConstructionKind(state: GameState, faction: Faction, kind: string): boolean {
+  return state.buildings.some(
+    (building) =>
+      building.faction === faction &&
+      building.underConstruction &&
+      !building.collapsed &&
+      getBuildingDefinition(building.defId)?.kind === kind,
+  );
+}
+
 function findNearestResource(
   state: GameState,
   from: Vec2,
@@ -160,6 +170,9 @@ function tryBuild(
   faction: Faction,
   kind: "house" | "school" | "workshop",
 ): GameState {
+  if (kind === "house" && hasUnderConstructionKind(state, faction, kind)) {
+    return state;
+  }
   if (kind !== "house" && hasKindIncludingConstruction(state, faction, kind)) {
     return state;
   }
