@@ -376,6 +376,44 @@ export function bootstrap(root: HTMLElement): void {
   let viewport: Viewport = { width: 800, height: 600 };
   let pixelRatio = 1;
 
+  function syncHudLayout(): void {
+    const compact = viewport.width < 900;
+    const tiny = viewport.width < 680;
+    const minimapSize = tiny ? 88 : compact ? 96 : 140;
+    const buttonWidth = compact ? 52 : 70;
+    const buttonHeight = compact ? 36 : 52;
+    const buttonGap = compact ? 3 : 5;
+    const actionWidth = buttonWidth * 3 + buttonGap * 2;
+
+    bottomPanel.style.minHeight = tiny ? "150px" : compact ? "112px" : "154px";
+    bottomPanel.style.padding = compact ? "6px 8px" : "7px 10px";
+    bottomPanel.style.gap = compact ? "7px" : "10px";
+    bottomPanel.style.gridTemplateColumns = tiny
+      ? `${minimapSize}px minmax(0, 1fr)`
+      : `${minimapSize + 10}px minmax(${compact ? 120 : 190}px, 1fr) ${actionWidth + 14}px`;
+    bottomPanel.style.gridTemplateRows = tiny ? "auto auto" : "";
+
+    minimapCanvas.width = minimapSize;
+    minimapCanvas.height = minimapSize;
+    minimapCanvas.style.width = `${minimapSize}px`;
+    minimapCanvas.style.height = `${minimapSize}px`;
+
+    selectionPanel.style.gridTemplateColumns = compact ? "46px 1fr" : "64px 1fr";
+    selectionPanel.style.columnGap = compact ? "7px" : "10px";
+    portrait.style.width = compact ? "42px" : "60px";
+    portrait.style.height = compact ? "42px" : "60px";
+    portrait.style.fontSize = compact ? "24px" : "34px";
+    selectionName.style.fontSize = compact ? "13px" : "15px";
+    selectionDescription.style.fontSize = compact ? "10px" : "12px";
+
+    actionPanel.style.gridColumn = tiny ? "1 / span 2" : "";
+    actionPanel.style.justifySelf = tiny ? "center" : "";
+    actionButtons.style.gridTemplateColumns = `repeat(3, ${buttonWidth}px)`;
+    actionButtons.style.gridAutoRows = `${buttonHeight}px`;
+    actionButtons.style.gap = `${buttonGap}px`;
+    actionStatus.style.fontSize = compact ? "10px" : "11px";
+  }
+
   function resizeCanvas(): void {
     const width = Math.max(1, root.clientWidth || window.innerWidth || 800);
     const height = Math.max(1, root.clientHeight || window.innerHeight || 600);
@@ -386,6 +424,7 @@ export function bootstrap(root: HTMLElement): void {
     canvas.style.width = `${width}px`;
     canvas.style.height = `${height}px`;
     ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+    syncHudLayout();
   }
 
   function cameraViewport(): Viewport {
