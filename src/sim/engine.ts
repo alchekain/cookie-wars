@@ -688,8 +688,8 @@ export function orderContextCommand(state: GameState, unitIds: readonly number[]
     (candidate) =>
       units.some((unit) => unit.faction !== candidate.faction) &&
       isTargetableUnit(candidate) &&
-      Math.floor(candidate.pos.x) === tilePos.x &&
-      Math.floor(candidate.pos.y) === tilePos.y,
+      Math.floor(candidate.pos.x + 0.5) === tilePos.x &&
+      Math.floor(candidate.pos.y + 0.5) === tilePos.y,
   );
   let next = state;
 

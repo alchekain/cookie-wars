@@ -3,6 +3,7 @@ import {
   getBuildingDefinition,
   getUnitDefinition,
   orderAttack,
+  orderContextCommand,
   step,
 } from "../src/sim/engine";
 import { createFogGrid } from "../src/sim/fog";
@@ -160,6 +161,14 @@ describe("дружеский бой и способности M3", () => {
 
     state = stepUntil(state, (current) => current.units[0].hp < enemy.hp, 20);
     expect(state.units[0].hp).toBeLessThan(enemy.hp);
+  });
+
+  it("контекстный приказ узнаёт врага по центру его тайла во время движения", () => {
+    const attacker = makeUnit(1, "dog_defender", { x: 5, y: 5 });
+    const movingEnemy = { ...makeUnit(2, "cat_defender", { x: 7, y: 5 }), pos: { x: 7.6, y: 5.1 } };
+    const state = orderContextCommand(createCombatState([attacker, movingEnemy]), [1], { x: 8, y: 5 });
+
+    expect(state.units[0].order).toEqual({ type: "attack", targetKind: "unit", targetId: 2 });
   });
 
   it("ближний боец подходит к стороне здания, а не застревает на дальнем углу", () => {
