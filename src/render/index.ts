@@ -96,7 +96,7 @@ const BUILDING_BUTTON_NAMES: Record<BuildingDef["kind"], string> = {
   townhall: "Ратуша",
   house: "Домик",
   school: "Школа",
-  workshop: "Мастерская",
+  workshop: "Цех",
   tower: "Башня",
 };
 const BUILDING_BUTTON_ICONS: Record<BuildingDef["kind"], string> = {
@@ -411,6 +411,7 @@ export function bootstrap(root: HTMLElement): void {
     actionButtons.style.gridTemplateColumns = `repeat(3, ${buttonWidth}px)`;
     actionButtons.style.gridAutoRows = `${buttonHeight}px`;
     actionButtons.style.gap = `${buttonGap}px`;
+    bottomPanel.style.setProperty("--cw-action-font-size", compact ? "10px" : "11px");
     actionStatus.style.fontSize = compact ? "10px" : "11px";
   }
 
@@ -882,7 +883,7 @@ export function bootstrap(root: HTMLElement): void {
     button.style.padding = "3px";
     button.style.color = enabled ? "#fff6d8" : "#9f927c";
     button.style.background = enabled ? "rgba(98, 60, 28, 0.94)" : "rgba(48, 38, 30, 0.9)";
-    button.style.font = "700 11px/1.15 system-ui, sans-serif";
+    button.style.font = "700 var(--cw-action-font-size, 11px)/1.15 system-ui, sans-serif";
     button.style.whiteSpace = "pre-line";
     button.style.cursor = enabled ? "pointer" : "default";
     button.addEventListener("click", (event) => {
