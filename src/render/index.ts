@@ -29,6 +29,7 @@ import buildingsJson from "../data/buildings.json";
 import unitsJson from "../data/units.json";
 import { createSfxPlayer } from "../audio/sfx";
 import { createAiControllerState, stepWithAi, type AiControllerState } from "../sim/ai";
+import { tileIndex } from "../sim/map";
 import {
   createMissionGameState,
   describeMissionObjective,
@@ -1074,8 +1075,15 @@ ${unitDefinition.description}`,
       return;
     }
     const tile = screenToTile(point);
-    const catTarget = state.units.some((unit) => unit.faction === "cats" && Math.round(unit.pos.x) === tile.x && Math.round(unit.pos.y) === tile.y)
-      || getBuildingAt(state, tile)?.faction === "cats";
+    const targetVisible = state.fog[PLAYER_FACTION][tileIndex(state.map, tile.x, tile.y)] === "visible";
+    const catTarget = targetVisible && (
+      state.units.some(
+        (unit) =>
+          unit.faction === "cats" &&
+          Math.floor(unit.pos.x + 0.5) === tile.x &&
+          Math.floor(unit.pos.y + 0.5) === tile.y,
+      ) || getBuildingAt(state, tile)?.faction === "cats"
+    );
     state = orderContextCommand(state, [...selectedUnitIds], tile);
     sfx.play(catTarget ? "meow" : "order");
   }
