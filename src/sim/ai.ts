@@ -205,14 +205,18 @@ function tryTrain(state: GameState, faction: Faction, unitDefId: string): GameSt
 
 function assignHarvesters(state: GameState, faction: Faction): GameState {
   let next = state;
-  const idleBuilders = factionBuilders(next, faction).filter(
-    (unit) => isActive(unit) && unit.status === "idle" && !unit.order,
+  const builders = factionBuilders(next, faction).filter(
+    (unit) => isActive(unit) && ((unit.status === "idle" && !unit.order) || unit.order?.type === "harvest"),
   );
-  for (const builder of idleBuilders) {
+  for (const builder of builders) {
     const resources = next.resources[faction];
-    const resourceType = resources.materials < Math.max(40, resources.cookies / 2) ? "materials" : "cookies";
-    const resourcePos = findNearestResource(next, builder.pos, resourceType);
-    if (resourcePos && getTile(next.map, resourcePos) === resourceType) {
+    const desiredType = resources.materials < Math.max(40, resources.cookies / 2) ? "materials" : "cookies";
+    const currentType = builder.order?.type === "harvest" ? builder.order.resourceType : null;
+    if (currentType === desiredType) {
+      continue;
+    }
+    const resourcePos = findNearestResource(next, builder.pos, desiredType);
+    if (resourcePos && getTile(next.map, resourcePos) === desiredType) {
       next = orderHarvest(next, [builder.id], resourcePos);
     }
   }

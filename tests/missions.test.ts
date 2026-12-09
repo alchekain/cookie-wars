@@ -192,6 +192,39 @@ describe("ИИ-противник M4", () => {
     expect(cats.length > initialCatUnits || queued).toBe(true);
   });
 
+  it("переводит занятых строителей на материалы при их нехватке", () => {
+    const mission = getMissionDefinition("03");
+    expect(mission).toBeDefined();
+    const base = createMissionGameState(mission!);
+    const withProduction: GameState = {
+      ...base,
+      buildings: [
+        ...base.buildings,
+        makeBuilding(100, "cat_school", "cats", { x: 45, y: 55 }, false),
+        makeBuilding(101, "cat_workshop", "cats", { x: 45, y: 50 }, false),
+      ],
+    };
+    const ai = createAiControllerState("normal", "cats", "dogs");
+    const first = runAi(withProduction, ai).state;
+    const catBuilders = () =>
+      first.units.filter((unit) => unit.faction === "cats" && getUnitDefinition(unit.defId)?.role === "builder");
+    expect(catBuilders().every((unit) => unit.order?.type === "harvest" && unit.order.resourceType === "cookies")).toBe(true);
+
+    const withoutMaterials: GameState = {
+      ...first,
+      resources: {
+        ...first.resources,
+        cats: { ...first.resources.cats, cookies: 260, materials: 0 },
+      },
+    };
+    const second = runAi(withoutMaterials, ai).state;
+    const reassigned = second.units.filter(
+      (unit) => unit.faction === "cats" && getUnitDefinition(unit.defId)?.role === "builder",
+    );
+    expect(reassigned.length).toBeGreaterThan(0);
+    expect(reassigned.every((unit) => unit.order?.type === "harvest" && unit.order.resourceType === "materials")).toBe(true);
+  });
+
   it("не ставит второй домик, пока первый ещё строится", () => {
     const mission = getMissionDefinition("01");
     expect(mission).toBeDefined();
