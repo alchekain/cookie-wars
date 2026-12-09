@@ -186,9 +186,12 @@ function tryBuild(
     return state;
   }
   const builders = factionBuilders(state, faction)
-    .filter((unit) => isActive(unit))
+    .filter((unit) => isActive(unit) && unit.order?.type !== "construct")
     .slice(0, 2)
     .map((unit) => unit.id);
+  if (builders.length === 0) {
+    return state;
+  }
   return placeBuilding(state, faction, buildingDefId, pos, builders);
 }
 

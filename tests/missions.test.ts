@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import buildings from "../src/data/buildings.json";
 import units from "../src/data/units.json";
 import { createAiControllerState, runAi, stepWithAi } from "../src/sim/ai";
-import { getUnitDefinition, makeBuilding, makeUnit } from "../src/sim/engine";
+import { finalizeGameState, getUnitDefinition, makeBuilding, makeUnit } from "../src/sim/engine";
 import { getTile, tileIndex } from "../src/sim/map";
 import {
   createMissionGameState,
@@ -229,7 +229,7 @@ describe("ИИ-противник M4", () => {
     const mission = getMissionDefinition("01");
     expect(mission).toBeDefined();
     const base = createMissionGameState(mission!);
-    const supplyLimited: GameState = {
+    const supplyLimited: GameState = finalizeGameState({
       ...base,
       units: [
         ...base.units,
@@ -243,7 +243,7 @@ describe("ИИ-противник M4", () => {
         ...base.resources,
         cats: { ...base.resources.cats, cookies: 999, materials: 999 },
       },
-    };
+    });
     const ai = createAiControllerState("hard", "cats", "dogs");
     const first = runAi(supplyLimited, ai).state;
     const second = runAi(first, ai).state;
@@ -255,6 +255,12 @@ describe("ИИ-противник M4", () => {
     );
 
     expect(housesUnderConstruction).toHaveLength(1);
+    const house = housesUnderConstruction[0];
+    const houseBuilders = second.units.filter(
+      (unit) => unit.order?.type === "construct" && unit.order.buildingId === house.id,
+    );
+    expect(houseBuilders).toHaveLength(2);
+    expect(second.buildings.some((building) => building.defId === "cat_school")).toBe(false);
   });
 
   it("запускает боевую волну к базе игрока", () => {
