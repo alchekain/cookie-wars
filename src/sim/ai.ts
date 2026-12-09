@@ -5,6 +5,7 @@ import {
   getBuildingDefinition,
   getUnitDefinition,
   orderAttack,
+  orderConstruct,
   orderHarvest,
   orderMoveGroup,
   placeBuilding,
@@ -115,6 +116,33 @@ function hasUnderConstructionKind(state: GameState, faction: Faction, kind: stri
   );
 }
 
+function availableBuilders(state: GameState, faction: Faction): Unit[] {
+  return factionBuilders(state, faction)
+    .filter((unit) => isActive(unit) && unit.order?.type !== "construct")
+    .slice(0, 2);
+}
+
+function resumeStalledConstruction(state: GameState, faction: Faction): GameState {
+  const stalled = state.buildings.find(
+    (building) =>
+      building.faction === faction &&
+      building.underConstruction &&
+      !building.collapsed &&
+      !state.units.some(
+        (unit) =>
+          unit.faction === faction &&
+          isActive(unit) &&
+          unit.order?.type === "construct" &&
+          unit.order.buildingId === building.id,
+      ),
+  );
+  if (!stalled) {
+    return state;
+  }
+  const builders = availableBuilders(state, faction).map((unit) => unit.id);
+  return builders.length > 0 ? orderConstruct(state, builders, stalled.id) : state;
+}
+
 function findNearestResource(
   state: GameState,
   from: Vec2,
@@ -185,10 +213,7 @@ function tryBuild(
   if (!pos) {
     return state;
   }
-  const builders = factionBuilders(state, faction)
-    .filter((unit) => isActive(unit) && unit.order?.type !== "construct")
-    .slice(0, 2)
-    .map((unit) => unit.id);
+  const builders = availableBuilders(state, faction).map((unit) => unit.id);
   if (builders.length === 0) {
     return state;
   }
@@ -255,6 +280,7 @@ function trainAiUnits(state: GameState, faction: Faction, difficulty: Difficulty
 
 function think(state: GameState, faction: Faction, difficulty: DifficultyDef, thinkIndex: number): GameState {
   let next = assignHarvesters(state, faction);
+  next = resumeStalledConstruction(next, faction);
   next = trainAiUnits(next, faction, difficulty, thinkIndex);
 
   const resources = next.resources[faction];

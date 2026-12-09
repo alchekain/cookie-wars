@@ -137,6 +137,27 @@ describe("ИИ-противник M4", () => {
     return { state: next, ai };
   }
 
+  function createSupplyLimitedMission01State(): GameState {
+    const mission = getMissionDefinition("01");
+    expect(mission).toBeDefined();
+    const base = createMissionGameState(mission!);
+    return finalizeGameState({
+      ...base,
+      units: [
+        ...base.units,
+        makeUnit(100, "cat_defender", "cats", { x: 52, y: 55 }),
+        makeUnit(101, "cat_defender", "cats", { x: 52, y: 56 }),
+        makeUnit(102, "cat_defender", "cats", { x: 52, y: 57 }),
+        makeUnit(103, "cat_defender", "cats", { x: 52, y: 58 }),
+        makeUnit(104, "cat_defender", "cats", { x: 53, y: 58 }),
+      ],
+      resources: {
+        ...base.resources,
+        cats: { ...base.resources.cats, cookies: 999, materials: 999 },
+      },
+    });
+  }
+
   it("отдаёт строителям приказы добычи и ставит здания", () => {
     const mission = getMissionDefinition("01");
     expect(mission).toBeDefined();
@@ -226,24 +247,7 @@ describe("ИИ-противник M4", () => {
   });
 
   it("не ставит второй домик, пока первый ещё строится", () => {
-    const mission = getMissionDefinition("01");
-    expect(mission).toBeDefined();
-    const base = createMissionGameState(mission!);
-    const supplyLimited: GameState = finalizeGameState({
-      ...base,
-      units: [
-        ...base.units,
-        makeUnit(100, "cat_defender", "cats", { x: 52, y: 55 }),
-        makeUnit(101, "cat_defender", "cats", { x: 52, y: 56 }),
-        makeUnit(102, "cat_defender", "cats", { x: 52, y: 57 }),
-        makeUnit(103, "cat_defender", "cats", { x: 52, y: 58 }),
-        makeUnit(104, "cat_defender", "cats", { x: 53, y: 58 }),
-      ],
-      resources: {
-        ...base.resources,
-        cats: { ...base.resources.cats, cookies: 999, materials: 999 },
-      },
-    });
+    const supplyLimited = createSupplyLimitedMission01State();
     const ai = createAiControllerState("hard", "cats", "dogs");
     const first = runAi(supplyLimited, ai).state;
     const second = runAi(first, ai).state;
@@ -261,6 +265,34 @@ describe("ИИ-противник M4", () => {
     );
     expect(houseBuilders).toHaveLength(2);
     expect(second.buildings.some((building) => building.defId === "cat_school")).toBe(false);
+  });
+
+  it("возвращает отдохнувших строителей к недостроенному домику", () => {
+    const supplyLimited = createSupplyLimitedMission01State();
+    const ai = createAiControllerState("hard", "cats", "dogs");
+    const first = runAi(supplyLimited, ai).state;
+    const house = first.buildings.find(
+      (building) => building.faction === "cats" && building.underConstruction && building.defId === "cat_house",
+    );
+    expect(house).toBeDefined();
+
+    const recovered: GameState = {
+      ...first,
+      units: first.units.map((unit) =>
+        unit.faction === "cats" && getUnitDefinition(unit.defId)?.role === "builder"
+          ? { ...unit, status: "idle", order: null, target: null, path: undefined, pathIndex: undefined }
+          : unit,
+      ),
+    };
+    const second = runAi(recovered, ai).state;
+    const houseBuilders = second.units.filter(
+      (unit) => unit.order?.type === "construct" && unit.order.buildingId === house!.id,
+    );
+
+    expect(houseBuilders.length).toBeGreaterThan(0);
+    expect(second.buildings.filter(
+      (building) => building.faction === "cats" && building.underConstruction && building.defId === "cat_house",
+    )).toHaveLength(1);
   });
 
   it("запускает боевую волну к базе игрока", () => {
