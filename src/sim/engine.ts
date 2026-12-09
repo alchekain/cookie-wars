@@ -214,6 +214,10 @@ export function createInitialGameState(): GameState {
     },
     projectiles: [],
     traps: [],
+    combatStats: {
+      dogs: { tiredEnemyUnits: 0, collapsedEnemyBuildings: 0 },
+      cats: { tiredEnemyUnits: 0, collapsedEnemyBuildings: 0 },
+    },
   };
   return refreshFog(withDerivedSupply(state));
 }
@@ -1091,7 +1095,24 @@ function spawnProjectile(
   return { ...state, projectiles: [...state.projectiles, projectile] };
 }
 
-function applyDamageToUnit(state: GameState, target: Unit, rawDamage: number): GameState {
+function incrementCombatStat(
+  state: GameState,
+  faction: Faction,
+  key: "tiredEnemyUnits" | "collapsedEnemyBuildings",
+): GameState {
+  return {
+    ...state,
+    combatStats: {
+      ...state.combatStats,
+      [faction]: {
+        ...state.combatStats[faction],
+        [key]: state.combatStats[faction][key] + 1,
+      },
+    },
+  };
+}
+
+function applyDamageToUnit(state: GameState, target: Unit, rawDamage: number, attackerFaction: Faction): GameState {
   const definition = getUnitDefinition(target.defId);
   const damage = Math.max(1, rawDamage - (definition?.armor ?? 0));
   const hp = target.hp - damage;
@@ -1099,7 +1120,8 @@ function applyDamageToUnit(state: GameState, target: Unit, rawDamage: number): G
     return replaceUnit(state, { ...target, hp });
   }
 
-  return replaceUnit(state, {
+  const tiredState = incrementCombatStat(state, attackerFaction, "tiredEnemyUnits");
+  return replaceUnit(tiredState, {
     ...target,
     hp: 0,
     status: "tired",
@@ -1113,7 +1135,7 @@ function applyDamageToUnit(state: GameState, target: Unit, rawDamage: number): G
   });
 }
 
-function applyDamageToBuilding(state: GameState, target: Building, damage: number): GameState {
+function applyDamageToBuilding(state: GameState, target: Building, damage: number, attackerFaction: Faction): GameState {
   const hp = target.hp - damage;
   const damaged: Building =
     hp > 0
@@ -1125,9 +1147,10 @@ function applyDamageToBuilding(state: GameState, target: Building, damage: numbe
           collapseTicksRemaining: COLLAPSE_DURATION_TICKS,
           trainingQueue: [],
         };
+  const next = hp > 0 ? state : incrementCombatStat(state, attackerFaction, "collapsedEnemyBuildings");
   return {
-    ...state,
-    buildings: state.buildings.map((building) => (building.id === target.id ? damaged : building)),
+    ...next,
+    buildings: next.buildings.map((building) => (building.id === target.id ? damaged : building)),
   };
 }
 
@@ -1137,14 +1160,14 @@ function applyProjectileImpact(state: GameState, projectile: Projectile): GameSt
     if (!target || target.faction === projectile.faction || !isTargetableUnit(target)) {
       return state;
     }
-    return applyDamageToUnit(state, target, projectile.damage);
+    return applyDamageToUnit(state, target, projectile.damage, projectile.faction);
   }
 
   const target = state.buildings.find((building) => building.id === projectile.targetId);
   if (!target || target.faction === projectile.faction || !isTargetableBuilding(target)) {
     return state;
   }
-  return applyDamageToBuilding(state, target, projectile.damage);
+  return applyDamageToBuilding(state, target, projectile.damage, projectile.faction);
 }
 
 function advanceProjectiles(state: GameState): GameState {

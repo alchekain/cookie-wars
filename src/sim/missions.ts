@@ -131,6 +131,10 @@ export function createMissionGameState(mission: MissionDefinition): GameState {
     },
     projectiles: [],
     traps: [],
+    combatStats: {
+      dogs: { tiredEnemyUnits: 0, collapsedEnemyBuildings: 0 },
+      cats: { tiredEnemyUnits: 0, collapsedEnemyBuildings: 0 },
+    },
   });
 }
 
@@ -160,18 +164,9 @@ function objectiveMet(state: GameState, mission: MissionDefinition, objective: M
     case "visibleTiles":
       return state.fog[mission.playerFaction].filter((fog) => fog !== "hidden").length >= objective.count;
     case "tiredEnemyUnits":
-      return (
-        state.units.filter(
-          (unit) =>
-            unit.faction === mission.aiFaction &&
-            (unit.hp <= 0 || unit.status === "tired" || unit.status === "resting"),
-        ).length >= objective.count
-      );
+      return state.combatStats[mission.playerFaction].tiredEnemyUnits >= objective.count;
     case "collapsedEnemyBuildings":
-      return (
-        state.buildings.filter((building) => building.faction === mission.aiFaction && building.collapsed).length >=
-        objective.count
-      );
+      return state.combatStats[mission.playerFaction].collapsedEnemyBuildings >= objective.count;
     case "enemyBuildingsRemaining":
       return (
         state.buildings.filter((building) => building.faction === mission.aiFaction && !building.collapsed).length <=

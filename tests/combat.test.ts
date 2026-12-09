@@ -68,6 +68,10 @@ function createCombatState(units: Unit[], buildings: Building[] = []): GameState
     },
     projectiles: [],
     traps: [],
+    combatStats: {
+      dogs: { tiredEnemyUnits: 0, collapsedEnemyBuildings: 0 },
+      cats: { tiredEnemyUnits: 0, collapsedEnemyBuildings: 0 },
+    },
   };
 }
 
@@ -92,6 +96,7 @@ describe("дружеский бой и способности M3", () => {
     expect(state.units).toHaveLength(initialUnitCount);
     expect(state.units[1].hp).toBe(0);
     expect(state.units[1].status).toBe("tired");
+    expect(state.combatStats.dogs.tiredEnemyUnits).toBe(1);
 
     state = stepUntil(
       state,
@@ -165,8 +170,10 @@ describe("дружеский бой и способности M3", () => {
     state = stepUntil(state, (current) => current.buildings[0]?.collapsed === true, 100);
     expect(state.buildings[0].collapsed).toBe(true);
     expect(state.buildings[0].hp).toBe(0);
+    expect(state.combatStats.dogs.collapsedEnemyBuildings).toBe(1);
 
     state = stepUntil(state, (current) => current.buildings.length === 0, 250);
     expect(state.buildings).toHaveLength(0);
+    expect(state.combatStats.dogs.collapsedEnemyBuildings).toBe(1);
   });
 });

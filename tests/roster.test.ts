@@ -42,6 +42,10 @@ function createState(buildings: Building[] = []): GameState {
     },
     projectiles: [],
     traps: [],
+    combatStats: {
+      dogs: { tiredEnemyUnits: 0, collapsedEnemyBuildings: 0 },
+      cats: { tiredEnemyUnits: 0, collapsedEnemyBuildings: 0 },
+    },
   };
 }
 

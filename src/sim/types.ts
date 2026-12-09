@@ -268,6 +268,14 @@ export interface PlayerResources {
   supplyMax: number;
 }
 
+/** Накопленные дружеские боевые достижения фракции за всю миссию. */
+export interface FactionCombatStats {
+  /** Сколько вражеских юнитов устало и ушло отдыхать. */
+  tiredEnemyUnits: number;
+  /** Сколько вражеских зданий аккуратно сложилось. */
+  collapsedEnemyBuildings: number;
+}
+
 export type DifficultyId = "easy" | "normal" | "hard";
 
 /** Настройки одного уровня сложности ИИ. */
@@ -366,4 +374,6 @@ export interface GameState {
   projectiles: Projectile[];
   /** Активные игровые ловушки хитрюг. */
   traps: Trap[];
+  /** Накопленная статистика мягких боевых целей миссии по фракциям. */
+  combatStats: Record<Faction, FactionCombatStats>;
 }

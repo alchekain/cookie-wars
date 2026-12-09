@@ -96,6 +96,33 @@ describe("сюжетные миссии M4", () => {
       expect(evaluateMissionOutcome(state, mission)).toBe("playing");
     }
   });
+
+  it("боевые цели используют накопленную статистику после отдыха и уборки", () => {
+    const mission = getMissionDefinition("01");
+    expect(mission).toBeDefined();
+    const state = createMissionGameState(mission!);
+    const combatMission: MissionDefinition = {
+      ...mission!,
+      victory: {
+        ...mission!.victory,
+        objectives: [
+          { type: "tiredEnemyUnits", count: 1 },
+          { type: "collapsedEnemyBuildings", count: 1 },
+        ],
+      },
+    };
+    const progressed: GameState = {
+      ...state,
+      combatStats: {
+        ...state.combatStats,
+        dogs: { tiredEnemyUnits: 1, collapsedEnemyBuildings: 1 },
+      },
+    };
+
+    expect(progressed.units.every((unit) => unit.status !== "tired" && unit.status !== "resting")).toBe(true);
+    expect(progressed.buildings.every((building) => !building.collapsed)).toBe(true);
+    expect(evaluateMissionOutcome(progressed, combatMission)).toBe("victory");
+  });
 });
 
 describe("ИИ-противник M4", () => {
