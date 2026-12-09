@@ -8,11 +8,11 @@ import {
 } from "./camera";
 import { TILE_SIZE } from "./constants";
 import {
-  drawMinimap,
-  getMinimapLayout,
-  isInsideMinimap,
+  createMinimapLayout,
+  drawMinimapInLayout,
   minimapPointToTile,
 } from "./minimap";
+import { createSpriteLibrary } from "./sprites";
 import { renderGame, type PlacementGhost, type Viewport } from "./renderer";
 import {
   getBuildingAt,
@@ -20,14 +20,18 @@ import {
   getUnitDefinition,
   orderContextCommand,
   placeBuilding,
+  HEALER_COOLDOWN_TICKS,
   queueUnitTraining,
   SECONDS_PER_TICK,
   validateBuildingPlacement,
 } from "../sim/engine";
 import buildingsJson from "../data/buildings.json";
+import unitsJson from "../data/units.json";
+import { createSfxPlayer } from "../audio/sfx";
 import { createAiControllerState, stepWithAi, type AiControllerState } from "../sim/ai";
 import {
   createMissionGameState,
+  describeMissionObjective,
   evaluateMissionOutcome,
   getMissionDefinition,
   listMissionDefinitions,
@@ -39,7 +43,9 @@ import type {
   Cost,
   DifficultyId,
   MissionDefinition,
+  TileType,
   Unit,
+  UnitDef,
   Vec2,
 } from "../sim/types";
 
@@ -48,12 +54,70 @@ const KEYBOARD_PAN_SPEED_SCREEN_PX = 520;
 const WHEEL_LINE_HEIGHT_PX = 16;
 const CAMERA_KEYS = new Set(["w", "a", "s", "d", "arrowup", "arrowleft", "arrowdown", "arrowright"]);
 const BUILDING_DEFINITIONS = buildingsJson as unknown as BuildingDef[];
+const UNIT_DEFINITIONS = unitsJson as unknown as UnitDef[];
+const TILE_TYPES: TileType[] = ["grass", "road", "water", "cookies", "materials"];
+const DIFFICULTY_RANK: Record<DifficultyId, number> = { easy: 0, normal: 1, hard: 2 };
+const PROGRESS_STORAGE_KEY = "cookie-wars-progress-v1";
+
+type MissionProgress = Record<string, DifficultyId>;
+
+function loadMissionProgress(): MissionProgress {
+  try {
+    const raw = localStorage.getItem(PROGRESS_STORAGE_KEY);
+    if (!raw) {
+      return {};
+    }
+    const parsed = JSON.parse(raw) as MissionProgress;
+    if (typeof parsed !== "object" || parsed === null) {
+      return {};
+    }
+    return Object.fromEntries(
+      Object.entries(parsed).filter(([, difficulty]) => difficulty === "easy" || difficulty === "normal" || difficulty === "hard"),
+    );
+  } catch {
+    return {};
+  }
+}
+
+function rememberMissionCompletion(missionId: string, difficulty: DifficultyId): void {
+  const progress = loadMissionProgress();
+  const previous = progress[missionId];
+  if (!previous || DIFFICULTY_RANK[difficulty] >= DIFFICULTY_RANK[previous]) {
+    progress[missionId] = difficulty;
+  }
+  try {
+    localStorage.setItem(PROGRESS_STORAGE_KEY, JSON.stringify(progress));
+  } catch {
+    // Прогресс — приятное дополнение; игра не должна ломаться без localStorage.
+  }
+}
+
 const BUILDING_BUTTON_NAMES: Record<BuildingDef["kind"], string> = {
   townhall: "Ратуша",
   house: "Домик",
   school: "Школа",
   workshop: "Мастерская",
   tower: "Башня",
+};
+const BUILDING_BUTTON_ICONS: Record<BuildingDef["kind"], string> = {
+  townhall: "🏰",
+  house: "🏠",
+  school: "🎓",
+  workshop: "🛠️",
+  tower: "🗼",
+};
+const UNIT_ROLE_ICONS: Record<UnitDef["role"], string> = {
+  builder: "🐶",
+  defender: "🛡️",
+  ranged: "🏹",
+  scout: "🐾",
+  healer: "💛",
+  trickster: "🦴",
+};
+const DIFFICULTY_NAMES: Record<DifficultyId, string> = {
+  easy: "Лёгкий",
+  normal: "Обычный",
+  hard: "Сложный",
 };
 
 interface ScreenPoint {
@@ -83,6 +147,13 @@ export function bootstrap(root: HTMLElement): void {
   }
   const ctx: CanvasRenderingContext2D = context;
 
+  const sfx = createSfxPlayer();
+  const sprites = createSpriteLibrary(
+    UNIT_DEFINITIONS.map((unit) => unit.id),
+    BUILDING_DEFINITIONS.map((building) => building.id),
+    TILE_TYPES,
+  );
+
   const hud = document.createElement("div");
   hud.style.position = "absolute";
   hud.style.left = "0";
@@ -95,40 +166,165 @@ export function bootstrap(root: HTMLElement): void {
   const resourceBar = document.createElement("div");
   resourceBar.style.boxSizing = "border-box";
   resourceBar.style.width = "100%";
-  resourceBar.style.padding = "7px 12px";
+  resourceBar.style.padding = "6px 10px";
   resourceBar.style.color = "#fff6d8";
-  resourceBar.style.background = "rgba(38, 24, 15, 0.9)";
+  resourceBar.style.background = "linear-gradient(#5a351f, #351f13)";
+  resourceBar.style.borderBottom = "2px solid rgba(255, 226, 143, 0.52)";
   resourceBar.style.fontWeight = "700";
   resourceBar.style.fontSize = "14px";
   resourceBar.style.textShadow = "0 1px 2px #000";
+  resourceBar.style.display = "flex";
+  resourceBar.style.alignItems = "center";
+  resourceBar.style.gap = "12px";
+  resourceBar.style.pointerEvents = "auto";
+
+  const resourceText = document.createElement("span");
+  resourceText.style.whiteSpace = "nowrap";
+  const objectiveText = document.createElement("span");
+  objectiveText.style.flex = "1";
+  objectiveText.style.minWidth = "0";
+  objectiveText.style.overflow = "hidden";
+  objectiveText.style.textOverflow = "ellipsis";
+  objectiveText.style.whiteSpace = "nowrap";
+  objectiveText.style.color = "#f5d998";
+  objectiveText.style.fontWeight = "600";
+  objectiveText.style.fontSize = "12px";
+
+  function styleTopButton(button: HTMLButtonElement): void {
+    button.type = "button";
+    button.style.border = "1px solid rgba(255, 226, 143, 0.55)";
+    button.style.borderRadius = "6px";
+    button.style.padding = "4px 8px";
+    button.style.color = "#fff6d8";
+    button.style.background = "rgba(61, 36, 20, 0.94)";
+    button.style.cursor = "pointer";
+    button.style.font = "700 12px system-ui, sans-serif";
+  }
+
+  const muteButton = document.createElement("button");
+  styleTopButton(muteButton);
+  muteButton.textContent = "🔊";
+  muteButton.title = "Включить или выключить звук";
+  const pauseButton = document.createElement("button");
+  styleTopButton(pauseButton);
+  pauseButton.textContent = "⏸ Пауза";
+  pauseButton.title = "Пауза";
+  const menuButton = document.createElement("button");
+  styleTopButton(menuButton);
+  menuButton.textContent = "☰ Меню";
+  menuButton.title = "Открыть меню миссий";
+  resourceBar.append(resourceText, objectiveText, muteButton, pauseButton, menuButton);
   hud.appendChild(resourceBar);
+  root.appendChild(hud);
+
+  const bottomPanel = document.createElement("div");
+  bottomPanel.style.position = "absolute";
+  bottomPanel.style.left = "0";
+  bottomPanel.style.right = "0";
+  bottomPanel.style.bottom = "0";
+  bottomPanel.style.zIndex = "2";
+  bottomPanel.style.boxSizing = "border-box";
+  bottomPanel.style.minHeight = "154px";
+  bottomPanel.style.padding = "7px 10px";
+  bottomPanel.style.display = "grid";
+  bottomPanel.style.gridTemplateColumns = "150px minmax(190px, 1fr) 238px";
+  bottomPanel.style.gap = "10px";
+  bottomPanel.style.color = "#fff6d8";
+  bottomPanel.style.background = "linear-gradient(#4b2d1b, #28180f)";
+  bottomPanel.style.borderTop = "2px solid rgba(255, 226, 143, 0.58)";
+  bottomPanel.style.fontFamily = "system-ui, sans-serif";
+  bottomPanel.style.pointerEvents = "auto";
+
+  const minimapCanvas = document.createElement("canvas");
+  minimapCanvas.width = 140;
+  minimapCanvas.height = 140;
+  minimapCanvas.style.width = "140px";
+  minimapCanvas.style.height = "140px";
+  minimapCanvas.style.alignSelf = "center";
+  minimapCanvas.style.border = "2px solid rgba(255, 226, 143, 0.62)";
+  minimapCanvas.style.borderRadius = "4px";
+  minimapCanvas.style.background = "#111";
+  minimapCanvas.style.cursor = "pointer";
+  const minimapContext = minimapCanvas.getContext("2d");
+  if (!minimapContext) {
+    throw new Error("Canvas 2D не поддерживается");
+  }
+  const minimapCtx: CanvasRenderingContext2D = minimapContext;
+  bottomPanel.appendChild(minimapCanvas);
+
+  const selectionPanel = document.createElement("div");
+  selectionPanel.style.display = "grid";
+  selectionPanel.style.gridTemplateColumns = "64px 1fr";
+  selectionPanel.style.gridTemplateRows = "auto auto 1fr";
+  selectionPanel.style.columnGap = "10px";
+  selectionPanel.style.rowGap = "5px";
+  selectionPanel.style.alignSelf = "center";
+  selectionPanel.style.minWidth = "0";
+
+  const portrait = document.createElement("div");
+  portrait.style.gridRow = "1 / span 3";
+  portrait.style.width = "60px";
+  portrait.style.height = "60px";
+  portrait.style.display = "flex";
+  portrait.style.alignItems = "center";
+  portrait.style.justifyContent = "center";
+  portrait.style.border = "2px solid rgba(255, 226, 143, 0.5)";
+  portrait.style.borderRadius = "8px";
+  portrait.style.background = "rgba(29, 18, 12, 0.78)";
+  portrait.style.fontSize = "34px";
+
+  const selectionName = document.createElement("div");
+  selectionName.style.fontWeight = "900";
+  selectionName.style.fontSize = "15px";
+  selectionName.style.overflow = "hidden";
+  selectionName.style.textOverflow = "ellipsis";
+  selectionName.style.whiteSpace = "nowrap";
+
+  const hpBarOuter = document.createElement("div");
+  hpBarOuter.style.height = "10px";
+  hpBarOuter.style.border = "1px solid rgba(255, 226, 143, 0.45)";
+  hpBarOuter.style.borderRadius = "5px";
+  hpBarOuter.style.background = "rgba(18, 11, 8, 0.86)";
+  hpBarOuter.style.overflow = "hidden";
+  const hpBarInner = document.createElement("div");
+  hpBarInner.style.height = "100%";
+  hpBarInner.style.width = "0%";
+  hpBarInner.style.background = "#70d66b";
+  hpBarOuter.appendChild(hpBarInner);
+
+  const selectionDescription = document.createElement("div");
+  selectionDescription.style.fontSize = "12px";
+  selectionDescription.style.lineHeight = "1.3";
+  selectionDescription.style.color = "#f2d9a6";
+  selectionPanel.append(portrait, selectionName, hpBarOuter, selectionDescription);
+  bottomPanel.appendChild(selectionPanel);
 
   const actionPanel = document.createElement("div");
   actionPanel.style.display = "flex";
   actionPanel.style.flexDirection = "column";
-  actionPanel.style.alignItems = "flex-start";
-  actionPanel.style.gap = "4px";
-  actionPanel.style.margin = "6px 0 0 8px";
-  hud.appendChild(actionPanel);
+  actionPanel.style.alignItems = "stretch";
+  actionPanel.style.gap = "5px";
+  actionPanel.style.alignSelf = "center";
 
   const actionButtons = document.createElement("div");
-  actionButtons.style.display = "flex";
-  actionButtons.style.flexWrap = "wrap";
-  actionButtons.style.maxWidth = "720px";
-  actionButtons.style.gap = "6px";
+  actionButtons.style.display = "grid";
+  actionButtons.style.gridTemplateColumns = "repeat(3, 70px)";
+  actionButtons.style.gridAutoRows = "52px";
+  actionButtons.style.gap = "5px";
   actionButtons.style.pointerEvents = "auto";
   actionPanel.appendChild(actionButtons);
 
   const actionStatus = document.createElement("div");
   actionStatus.style.color = "#fff6d8";
-  actionStatus.style.background = "rgba(38, 24, 15, 0.72)";
+  actionStatus.style.background = "rgba(24, 15, 10, 0.62)";
   actionStatus.style.borderRadius = "4px";
   actionStatus.style.padding = "3px 7px";
-  actionStatus.style.fontSize = "12px";
+  actionStatus.style.fontSize = "11px";
+  actionStatus.style.minHeight = "15px";
   actionStatus.style.textShadow = "0 1px 2px #000";
   actionPanel.appendChild(actionStatus);
-
-  root.appendChild(hud);
+  bottomPanel.appendChild(actionPanel);
+  root.appendChild(bottomPanel);
 
   const startOverlay = document.createElement("div");
   startOverlay.style.position = "absolute";
@@ -224,6 +420,10 @@ export function bootstrap(root: HTMLElement): void {
   let actionSignature = "";
   let menuMissionId = currentMission.id;
   let menuDifficulty: DifficultyId = currentDifficulty;
+  let paused = false;
+  let previousCookies = state.resources[PLAYER_FACTION].cookies;
+  let previousMaterials = state.resources[PLAYER_FACTION].materials;
+  const healerCooldowns = new Map<number, number>();
 
   function centerCameraOnPlayerStart(): void {
     const start = state.map.startPositions[0];
@@ -249,6 +449,13 @@ export function bootstrap(root: HTMLElement): void {
     aiState = createAiControllerState(difficulty, mission.aiFaction, mission.playerFaction);
     outcome = "playing";
     gameStarted = true;
+    paused = false;
+    pauseButton.textContent = "⏸ Пауза";
+    previousCookies = state.resources[PLAYER_FACTION].cookies;
+    previousMaterials = state.resources[PLAYER_FACTION].materials;
+    healerCooldowns.clear();
+    sfx.prime();
+    sfx.play("woof");
     placementMode = null;
     selectedBuildingId = null;
     selectedUnitIds = new Set(
@@ -260,8 +467,35 @@ export function bootstrap(root: HTMLElement): void {
     endOverlay.style.display = "none";
   }
 
+  function openStartMenu(): void {
+    gameStarted = false;
+    paused = false;
+    pauseButton.textContent = "⏸ Пауза";
+    endOverlay.style.display = "none";
+    startOverlay.style.display = "flex";
+    renderStartMenu();
+  }
+
+  muteButton.addEventListener("click", () => {
+    const muted = sfx.toggleMuted();
+    muteButton.textContent = muted ? "🔇" : "🔊";
+  });
+  pauseButton.addEventListener("click", () => {
+    if (!gameStarted || outcome !== "playing") {
+      return;
+    }
+    paused = !paused;
+    pauseButton.textContent = paused ? "▶ Дальше" : "⏸ Пауза";
+    sfx.play("click");
+  });
+  menuButton.addEventListener("click", () => {
+    sfx.play("click");
+    openStartMenu();
+  });
+
   function renderStartMenu(): void {
     const missions = listMissionDefinitions();
+    const progress = loadMissionProgress();
     const selectedMission = getMissionDefinition(menuMissionId) ?? missions[0];
     menuMissionId = selectedMission.id;
 
@@ -286,7 +520,10 @@ export function bootstrap(root: HTMLElement): void {
     for (const mission of missions) {
       const button = document.createElement("button");
       button.type = "button";
-      button.textContent = `${mission.id}. ${mission.title}`;
+      const completedDifficulty = progress[mission.id];
+      button.textContent = completedDifficulty
+        ? `⭐ ${mission.id}. ${mission.title} — ${DIFFICULTY_NAMES[completedDifficulty]}`
+        : `${mission.id}. ${mission.title}`;
       button.style.textAlign = "left";
       button.style.border = mission.id === menuMissionId ? "2px solid #ffe875" : "1px solid rgba(255, 226, 143, 0.42)";
       button.style.borderRadius = "8px";
@@ -349,7 +586,10 @@ export function bootstrap(root: HTMLElement): void {
     startButton.style.fontWeight = "900";
     startButton.style.fontSize = "16px";
     startButton.style.cursor = "pointer";
-    startButton.addEventListener("click", () => startMission(menuMissionId, menuDifficulty));
+    startButton.addEventListener("click", () => {
+      sfx.play("click");
+      startMission(menuMissionId, menuDifficulty);
+    });
 
     menuCard.replaceChildren(
       title,
@@ -420,6 +660,12 @@ export function bootstrap(root: HTMLElement): void {
       return;
     }
     outcome = result;
+    if (result === "victory") {
+      rememberMissionCompletion(currentMission.id, currentDifficulty);
+      sfx.play("victory");
+    } else {
+      sfx.play("defeat");
+    }
     showEndModal(result);
   }
 
@@ -479,8 +725,17 @@ export function bootstrap(root: HTMLElement): void {
     };
   }
 
+  function hudMinimapLayout() {
+    return createMinimapLayout(0, 0, minimapCanvas.width, state.map);
+  }
+
+  function minimapCanvasPoint(event: MouseEvent): ScreenPoint {
+    const rect = minimapCanvas.getBoundingClientRect();
+    return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+  }
+
   function jumpCameraToMinimapPoint(x: number, y: number): void {
-    const layout = getMinimapLayout(viewport, state.map);
+    const layout = hudMinimapLayout();
     const tile = minimapPointToTile(layout, x, y);
     camera = centerCameraAtWorld(
       camera,
@@ -516,6 +771,7 @@ export function bootstrap(root: HTMLElement): void {
     if (unit) {
       selectedUnitIds = new Set([unit.id]);
       selectedBuildingId = null;
+      sfx.play("select");
       return;
     }
 
@@ -524,6 +780,7 @@ export function bootstrap(root: HTMLElement): void {
     if (building?.faction === PLAYER_FACTION) {
       selectedUnitIds = new Set();
       selectedBuildingId = building.id;
+      sfx.play("select");
       return;
     }
 
@@ -564,17 +821,22 @@ export function bootstrap(root: HTMLElement): void {
     return resources.cookies >= cost.cookies && resources.materials >= cost.materials;
   }
 
-  function makeActionButton(label: string, onClick: () => void, enabled = true): HTMLButtonElement {
+  function makeActionButton(label: string, onClick: () => void, enabled = true, tooltip = ""): HTMLButtonElement {
     const button = document.createElement("button");
     button.type = "button";
     button.textContent = label;
+    button.title = tooltip || label;
     button.disabled = !enabled;
+    button.style.width = "100%";
+    button.style.height = "100%";
+    button.style.boxSizing = "border-box";
     button.style.border = "1px solid rgba(255, 235, 170, 0.72)";
     button.style.borderRadius = "5px";
-    button.style.padding = "6px 9px";
+    button.style.padding = "3px";
     button.style.color = enabled ? "#fff6d8" : "#9f927c";
     button.style.background = enabled ? "rgba(98, 60, 28, 0.94)" : "rgba(48, 38, 30, 0.9)";
-    button.style.font = "600 12px system-ui, sans-serif";
+    button.style.font = "700 11px/1.15 system-ui, sans-serif";
+    button.style.whiteSpace = "pre-line";
     button.style.cursor = enabled ? "pointer" : "default";
     button.addEventListener("click", (event) => {
       event.preventDefault();
@@ -586,19 +848,75 @@ export function bootstrap(root: HTMLElement): void {
     return button;
   }
 
+  function padActionGrid(): void {
+    while (actionButtons.children.length < 9) {
+      const empty = document.createElement("button");
+      empty.type = "button";
+      empty.disabled = true;
+      empty.style.width = "100%";
+      empty.style.height = "100%";
+      empty.style.border = "1px solid rgba(255, 235, 170, 0.2)";
+      empty.style.borderRadius = "5px";
+      empty.style.background = "rgba(31, 22, 16, 0.58)";
+      actionButtons.appendChild(empty);
+    }
+  }
+
+  function updateSelectionPanel(units: Unit[], building: Building | null, buildingDefinition?: BuildingDef): void {
+    let hpFraction = 0;
+    if (units.length > 0) {
+      const unit = units[0];
+      const definition = getUnitDefinition(unit.defId);
+      portrait.textContent = definition ? UNIT_ROLE_ICONS[definition.role] : "🐾";
+      selectionName.textContent = units.length > 1
+        ? `${definition?.name ?? unit.defId} и ещё ${units.length - 1}`
+        : (definition?.name ?? unit.defId);
+      const hp = units.reduce((sum, candidate) => sum + candidate.hp, 0);
+      const maxHp = units.reduce((sum, candidate) => sum + (getUnitDefinition(candidate.defId)?.maxHp ?? 1), 0);
+      hpFraction = maxHp > 0 ? hp / maxHp : 0;
+      const statusText = unit.status === "tired" || unit.status === "resting"
+        ? " Отдыхает и скоро снова захочет играть."
+        : "";
+      selectionDescription.textContent = `${definition?.description ?? "Добрый помощник."}${statusText}`;
+    } else if (building && buildingDefinition) {
+      portrait.textContent = BUILDING_BUTTON_ICONS[buildingDefinition.kind];
+      selectionName.textContent = buildingDefinition.name;
+      hpFraction = buildingDefinition.maxHp > 0 ? building.hp / buildingDefinition.maxHp : 0;
+      const stateText = building.collapsed
+        ? " Упаковано для перестройки."
+        : building.underConstruction
+          ? " Строится."
+          : "";
+      selectionDescription.textContent = `${buildingDefinition.description}${stateText}`;
+    } else {
+      portrait.textContent = "🍪";
+      selectionName.textContent = "Королевство Гав";
+      hpFraction = 0;
+      selectionDescription.textContent = "Выбери юнита или здание, чтобы увидеть подсказку и команды.";
+    }
+    const percent = Math.max(0, Math.min(100, Math.round(hpFraction * 100)));
+    hpBarInner.style.width = `${percent}%`;
+    hpBarInner.style.background = percent > 55 ? "#70d66b" : percent > 25 ? "#ffd35d" : "#ef7c66";
+  }
+
   function syncHud(): void {
     const resources = state.resources[PLAYER_FACTION];
-    resourceBar.textContent = `Печеньки: ${resources.cookies}   Стройматериалы: ${resources.materials}   Жители: ${resources.supplyUsed} / ${resources.supplyMax}`;
+    resourceText.textContent = `🍪 ${resources.cookies}   🪵 ${resources.materials}   🏠 ${resources.supplyUsed}/${resources.supplyMax}`;
+    objectiveText.textContent = `${currentMission.title}: ${currentMission.victory.objectives.map(describeMissionObjective).join(" • ")}`;
 
     const units = selectedUnits();
     const builders = units.filter((unit) => getUnitDefinition(unit.defId)?.role === "builder");
     const building = selectedBuilding();
     const buildingDefinition = building ? getBuildingDefinition(building.defId) : undefined;
     const queueLength = building?.trainingQueue.length ?? 0;
+    updateSelectionPanel(units, building, buildingDefinition);
+
     const signature = [
       [...selectedUnitIds].sort((a, b) => a - b).join(","),
       selectedBuildingId ?? "none",
       placementMode?.buildingDefId ?? "none",
+      building?.underConstruction ? "construction" : "ready",
+      building?.collapsed ? "collapsed" : "whole",
       resources.cookies,
       resources.materials,
       resources.supplyUsed,
@@ -608,28 +926,36 @@ export function bootstrap(root: HTMLElement): void {
 
     if (signature !== actionSignature) {
       actionSignature = signature;
-      actionButtons.replaceChildren();
+      const buttons: HTMLButtonElement[] = [];
 
       if (placementMode) {
-        actionButtons.appendChild(
-          makeActionButton("Отмена", () => {
+        buttons.push(
+          makeActionButton(`✖
+Отмена`, () => {
             placementMode = null;
-          }),
+            sfx.play("click");
+          }, true, "Отменить размещение здания"),
         );
       } else if (builders.length > 0) {
-        for (const definition of BUILDING_DEFINITIONS.filter((candidate) => candidate.faction === PLAYER_FACTION)) {
-          actionButtons.appendChild(
+        for (const definition of BUILDING_DEFINITIONS.filter((candidate) => candidate.faction === PLAYER_FACTION).slice(0, 9)) {
+          const costText = `🍪 ${definition.cost.cookies}  🪵 ${definition.cost.materials}`;
+          buttons.push(
             makeActionButton(
-              `${BUILDING_BUTTON_NAMES[definition.kind]} (${definition.cost.cookies}/${definition.cost.materials})`,
+              `${BUILDING_BUTTON_ICONS[definition.kind]}
+${BUILDING_BUTTON_NAMES[definition.kind]}`,
               () => {
                 placementMode = { buildingDefId: definition.id };
+                sfx.play("click");
               },
               canAfford(definition.cost),
+              `${definition.name}
+${costText}
+${definition.description}`,
             ),
           );
         }
       } else if (building && buildingDefinition && buildingDefinition.canTrain.length > 0) {
-        for (const unitDefId of buildingDefinition.canTrain) {
+        for (const unitDefId of buildingDefinition.canTrain.slice(0, 9)) {
           const unitDefinition = getUnitDefinition(unitDefId);
           if (!unitDefinition) {
             continue;
@@ -641,17 +967,26 @@ export function bootstrap(root: HTMLElement): void {
               canAfford(unitDefinition.cost) &&
               resources.supplyUsed + unitDefinition.supply <= resources.supplyMax,
           );
-          actionButtons.appendChild(
+          const costText = `🍪 ${unitDefinition.cost.cookies}  🪵 ${unitDefinition.cost.materials}  🏠 ${unitDefinition.supply}`;
+          buttons.push(
             makeActionButton(
-              `${shortName} (${unitDefinition.cost.cookies}/${unitDefinition.cost.materials})`,
+              `${UNIT_ROLE_ICONS[unitDefinition.role]}
+${shortName}`,
               () => {
                 state = queueUnitTraining(state, building.id, unitDefId);
+                sfx.play("train");
               },
               enabled,
+              `${unitDefinition.name}
+${costText}
+${unitDefinition.description}`,
             ),
           );
         }
       }
+
+      actionButtons.replaceChildren(...buttons);
+      padActionGrid();
     }
 
     if (placementMode) {
@@ -683,13 +1018,18 @@ export function bootstrap(root: HTMLElement): void {
     }
     state = placeBuilding(state, PLAYER_FACTION, placementMode.buildingDefId, tile, [...selectedUnitIds]);
     placementMode = null;
+    sfx.play("build");
   }
 
   function issueContextCommand(point: ScreenPoint): void {
     if (selectedUnitIds.size === 0) {
       return;
     }
-    state = orderContextCommand(state, [...selectedUnitIds], screenToTile(point));
+    const tile = screenToTile(point);
+    const catTarget = state.units.some((unit) => unit.faction === "cats" && Math.round(unit.pos.x) === tile.x && Math.round(unit.pos.y) === tile.y)
+      || getBuildingAt(state, tile)?.faction === "cats";
+    state = orderContextCommand(state, [...selectedUnitIds], tile);
+    sfx.play(catTarget ? "meow" : "order");
   }
 
   let cameraDragLast: ScreenPoint | null = null;
@@ -699,16 +1039,19 @@ export function bootstrap(root: HTMLElement): void {
     event.preventDefault();
   });
 
-  canvas.addEventListener("mousedown", (event) => {
-    const point = canvasPoint(event);
-    const minimapLayout = getMinimapLayout(viewport, state.map);
-
-    if (event.button === 0 && isInsideMinimap(minimapLayout, point.x, point.y)) {
-      minimapDragging = true;
-      jumpCameraToMinimapPoint(point.x, point.y);
-      event.preventDefault();
+  minimapCanvas.addEventListener("mousedown", (event) => {
+    if (event.button !== 0) {
       return;
     }
+    const point = minimapCanvasPoint(event);
+    minimapDragging = true;
+    jumpCameraToMinimapPoint(point.x, point.y);
+    sfx.play("click");
+    event.preventDefault();
+  });
+
+  canvas.addEventListener("mousedown", (event) => {
+    const point = canvasPoint(event);
 
     if (event.button === 0 && placementMode) {
       tryPlaceBuilding(point);
@@ -732,7 +1075,7 @@ export function bootstrap(root: HTMLElement): void {
     if (event.button === 2) {
       if (placementMode) {
         placementMode = null;
-      } else if (!isInsideMinimap(minimapLayout, point.x, point.y)) {
+      } else {
         issueContextCommand(point);
       }
       event.preventDefault();
@@ -743,7 +1086,8 @@ export function bootstrap(root: HTMLElement): void {
     const point = canvasPoint(event);
     mouseScreen = point;
     if (minimapDragging) {
-      jumpCameraToMinimapPoint(point.x, point.y);
+      const minimapPoint = minimapCanvasPoint(event);
+      jumpCameraToMinimapPoint(minimapPoint.x, minimapPoint.y);
       return;
     }
     if (cameraDragLast) {
@@ -865,7 +1209,7 @@ export function bootstrap(root: HTMLElement): void {
     accumulatorSeconds += deltaSeconds;
 
     while (accumulatorSeconds >= SECONDS_PER_TICK) {
-      if (gameStarted && outcome === "playing") {
+      if (gameStarted && outcome === "playing" && !paused) {
         const controlled = stepWithAi(state, aiState);
         state = controlled.state;
         aiState = controlled.aiState;
@@ -875,6 +1219,24 @@ export function bootstrap(root: HTMLElement): void {
 
     updateMissionOutcome();
     updateKeyboardCamera(deltaSeconds);
+    const playerResources = state.resources[PLAYER_FACTION];
+    if (playerResources.cookies > previousCookies || playerResources.materials > previousMaterials) {
+      sfx.play("gather");
+    }
+    previousCookies = playerResources.cookies;
+    previousMaterials = playerResources.materials;
+    for (const unit of state.units) {
+      const unitDefinition = getUnitDefinition(unit.defId);
+      if (unit.faction !== PLAYER_FACTION || !unitDefinition || unitDefinition.healPower <= 0) {
+        continue;
+      }
+      const previousCooldown = healerCooldowns.get(unit.id);
+      if (previousCooldown !== undefined && previousCooldown < HEALER_COOLDOWN_TICKS && unit.abilityCooldownTicks === HEALER_COOLDOWN_TICKS) {
+        sfx.play("heal");
+      }
+      healerCooldowns.set(unit.id, unit.abilityCooldownTicks);
+    }
+
     syncHud();
     renderGame(ctx, state, camera, viewport, {
       selectedUnitIds,
@@ -889,8 +1251,9 @@ export function bootstrap(root: HTMLElement): void {
             }
           : null,
       placementGhost: currentPlacementGhost(),
-    });
-    drawMinimap(ctx, state, camera, viewport);
+    }, sprites);
+    minimapCtx.clearRect(0, 0, minimapCanvas.width, minimapCanvas.height);
+    drawMinimapInLayout(minimapCtx, state, camera, viewport, hudMinimapLayout());
     requestAnimationFrame(frame);
   }
 

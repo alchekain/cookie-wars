@@ -14,14 +14,18 @@ export interface MinimapLayout {
 const MINIMAP_MARGIN = 12;
 const PLAYER_FACTION = "dogs" as const;
 
-export function getMinimapLayout(viewport: Viewport, map: MapDef): MinimapLayout {
-  const size = Math.max(112, Math.min(168, Math.floor(Math.min(viewport.width, viewport.height) * 0.22)));
+export function createMinimapLayout(x: number, y: number, size: number, map: MapDef): MinimapLayout {
   return {
-    x: viewport.width - size - MINIMAP_MARGIN,
-    y: viewport.height - size - MINIMAP_MARGIN,
+    x,
+    y,
     size,
     scale: size / Math.max(map.width, map.height),
   };
+}
+
+export function getMinimapLayout(viewport: Viewport, map: MapDef): MinimapLayout {
+  const size = Math.max(112, Math.min(168, Math.floor(Math.min(viewport.width, viewport.height) * 0.22)));
+  return createMinimapLayout(viewport.width - size - MINIMAP_MARGIN, viewport.height - size - MINIMAP_MARGIN, size, map);
 }
 
 export function isInsideMinimap(layout: MinimapLayout, x: number, y: number): boolean {
@@ -36,15 +40,15 @@ export function minimapPointToTile(layout: MinimapLayout, x: number, y: number):
   };
 }
 
-/** Рисует интерактивную миникарту с рельефом, туманом и рамкой камеры. */
-export function drawMinimap(
+/** Рисует интерактивную миникарту в явно заданной области. */
+export function drawMinimapInLayout(
   ctx: CanvasRenderingContext2D,
   state: GameState,
   camera: Camera,
   viewport: Viewport,
+  layout: MinimapLayout,
 ): void {
   const map = state.map;
-  const layout = getMinimapLayout(viewport, map);
 
   ctx.save();
   ctx.fillStyle = "rgba(20, 16, 12, 0.82)";
@@ -130,4 +134,14 @@ export function drawMinimap(
   ctx.lineWidth = 1;
   ctx.strokeRect(layout.x - 0.5, layout.y - 0.5, layout.size + 1, layout.size + 1);
   ctx.restore();
+}
+
+/** Рисует миникарту в правом нижнем углу переданной области. */
+export function drawMinimap(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+  camera: Camera,
+  viewport: Viewport,
+): void {
+  drawMinimapInLayout(ctx, state, camera, viewport, getMinimapLayout(viewport, state.map));
 }

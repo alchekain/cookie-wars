@@ -1,5 +1,6 @@
 import type { Camera } from "./camera";
 import { TILE_SIZE } from "./constants";
+import type { SpriteLibrary } from "./sprites";
 import { getBuildingDefinition } from "../sim/engine";
 import type { Building, GameState, TileType, Unit, Vec2 } from "../sim/types";
 
@@ -116,6 +117,7 @@ function drawBuildings(
   state: GameState,
   camera: Camera,
   overlay: RenderOverlay,
+  sprites?: SpriteLibrary,
 ): void {
   for (const building of state.buildings) {
     if (!isBuildingRevealed(state, building)) {
@@ -133,8 +135,13 @@ function drawBuildings(
     if (building.collapsed) {
       ctx.globalAlpha = 0.82;
     }
-    ctx.fillStyle = building.collapsed ? "#8d7d6f" : buildingColor(building);
-    ctx.fillRect(rect.x, rect.y, rect.width, rect.height);
+    const sprite = sprites?.get("buildings", building.defId) ?? null;
+    if (sprite && !building.collapsed) {
+      ctx.drawImage(sprite, rect.x, rect.y, rect.width, rect.height);
+    } else {
+      ctx.fillStyle = building.collapsed ? "#8d7d6f" : buildingColor(building);
+      ctx.fillRect(rect.x, rect.y, rect.width, rect.height);
+    }
     ctx.globalAlpha = 1;
     ctx.lineWidth = Math.max(1, 2 * camera.zoom);
     ctx.strokeStyle = building.id === overlay.selectedBuildingId ? "#ffe875" : "rgba(44, 26, 14, 0.86)";
@@ -253,6 +260,7 @@ function drawUnits(
   state: GameState,
   camera: Camera,
   overlay: RenderOverlay,
+  sprites?: SpriteLibrary,
 ): void {
   for (const unit of state.units) {
     const tileX = Math.round(unit.pos.x);
@@ -283,7 +291,22 @@ function drawUnits(
     }
 
     ctx.strokeStyle = "rgba(40, 25, 15, 0.75)";
-    if (unit.faction === "dogs") {
+    const sprite = sprites?.get("units", unit.defId) ?? null;
+    if (sprite) {
+      const waypoint = unit.path?.[unit.pathIndex ?? 1];
+      const movingLeft = waypoint ? waypoint.x - unit.pos.x < -1e-6 : false;
+      const bob = unit.status === "moving" || unit.status === "tired"
+        ? Math.sin((state.tick + unit.id) * 0.55) * radius * 0.08
+        : 0;
+      const wiggle = unit.status === "working" ? Math.sin((state.tick + unit.id) * 0.7) * 0.09 : 0;
+      const spriteSize = radius * 2.55;
+      ctx.save();
+      ctx.translate(center.x, center.y + bob);
+      ctx.rotate(wiggle);
+      ctx.scale(movingLeft ? -1 : 1, 1);
+      ctx.drawImage(sprite, -spriteSize / 2, -spriteSize / 2, spriteSize, spriteSize);
+      ctx.restore();
+    } else if (unit.faction === "dogs") {
       ctx.fillStyle = unit.status === "working" ? "#f7c04f" : "#f2a83b";
       ctx.beginPath();
       ctx.arc(center.x, center.y, radius, 0, Math.PI * 2);
@@ -369,6 +392,7 @@ export function renderGame(
   camera: Camera,
   viewport: Viewport,
   overlay: RenderOverlay = {},
+  sprites?: SpriteLibrary,
 ): void {
   ctx.fillStyle = "#182016";
   ctx.fillRect(0, 0, viewport.width, viewport.height);
@@ -387,12 +411,17 @@ export function renderGame(
     for (let x = startX; x <= endX; x += 1) {
       const tile = map.tiles[y * map.width + x];
       const rect = screenRectForTile(camera, x, y);
-      ctx.fillStyle = tileColor(tile, x, y);
-      ctx.fillRect(rect.x, rect.y, rect.size + 0.5, rect.size + 0.5);
+      const sprite = sprites?.get("tiles", tile) ?? null;
+      if (sprite) {
+        ctx.drawImage(sprite, rect.x, rect.y, rect.size + 0.5, rect.size + 0.5);
+      } else {
+        ctx.fillStyle = tileColor(tile, x, y);
+        ctx.fillRect(rect.x, rect.y, rect.size + 0.5, rect.size + 0.5);
+      }
     }
   }
 
-  drawBuildings(ctx, state, camera, overlay);
+  drawBuildings(ctx, state, camera, overlay, sprites);
   drawTraps(ctx, state, camera);
   drawPaths(ctx, state, camera);
 
@@ -408,7 +437,7 @@ export function renderGame(
     }
   }
 
-  drawUnits(ctx, state, camera, overlay);
+  drawUnits(ctx, state, camera, overlay, sprites);
   drawProjectiles(ctx, state, camera);
   if (overlay.placementGhost) {
     drawPlacementGhost(ctx, camera, overlay.placementGhost);
