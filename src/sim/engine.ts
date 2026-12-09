@@ -704,7 +704,15 @@ export function orderContextCommand(state: GameState, unitIds: readonly number[]
       .map((unit) => unit.id);
     return passive.length > 0 ? orderMoveGroup(next, passive, tilePos) : next;
   }
-  if (building && units.some((unit) => unit.faction !== building.faction) && attackers.length > 0) {
+  if (
+    building &&
+    units.some(
+      (unit) =>
+        unit.faction !== building.faction &&
+        state.fog[unit.faction][tileIndex(state.map, tilePos.x, tilePos.y)] !== "hidden",
+    ) &&
+    attackers.length > 0
+  ) {
     next = orderAttack(next, attackers, "building", building.id);
     const passive = units
       .filter((unit) => !attackers.includes(unit.id))

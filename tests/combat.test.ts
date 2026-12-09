@@ -189,6 +189,24 @@ describe("дружеский бой и способности M3", () => {
     expect(state.units[0].order?.type).toBe("move");
   });
 
+  it("контекстный приказ не находит вражеское здание в неразведанном тумане войны", () => {
+    const attacker = makeUnit(1, "dog_defender", { x: 5, y: 5 });
+    const hiddenHouse = makeBuilding(1, "cat_house", { x: 8, y: 5 });
+    const initial = createCombatState([attacker], [hiddenHouse]);
+    const hiddenState: GameState = {
+      ...initial,
+      fog: {
+        ...initial.fog,
+        dogs: initial.fog.dogs.map((value, index) =>
+          index === tileIndex(initial.map, 8, 5) ? "hidden" : value,
+        ),
+      },
+    };
+    const state = orderContextCommand(hiddenState, [1], { x: 8, y: 5 });
+
+    expect(state.units[0].order?.type).toBe("move");
+  });
+
   it("ближний боец подходит к стороне здания, а не застревает на дальнем углу", () => {
     const attacker = makeUnit(1, "dog_defender", { x: 5, y: 5 });
     const house = makeBuilding(1, "cat_house", { x: 7, y: 7 });
