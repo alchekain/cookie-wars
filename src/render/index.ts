@@ -388,6 +388,14 @@ export function bootstrap(root: HTMLElement): void {
     ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
   }
 
+  function cameraViewport(): Viewport {
+    const bottomHeight = bottomPanel.offsetHeight || 154;
+    return {
+      width: viewport.width,
+      height: Math.max(120, viewport.height - bottomHeight),
+    };
+  }
+
   resizeCanvas();
 
   let currentMission: MissionDefinition = getMissionDefinition("01") ?? listMissionDefinitions()[0];
@@ -403,8 +411,8 @@ export function bootstrap(root: HTMLElement): void {
     { x: 0, y: 0, zoom: 1 },
     (dogsStart.x + 0.5) * TILE_SIZE,
     (dogsStart.y + 0.5) * TILE_SIZE,
-    viewport.width,
-    viewport.height,
+    cameraViewport().width,
+    cameraViewport().height,
     worldWidth,
     worldHeight,
   );
@@ -431,8 +439,8 @@ export function bootstrap(root: HTMLElement): void {
       camera,
       (start.x + 0.5) * TILE_SIZE,
       (start.y + 0.5) * TILE_SIZE,
-      viewport.width,
-      viewport.height,
+      cameraViewport().width,
+      cameraViewport().height,
       worldWidth,
       worldHeight,
     );
@@ -670,7 +678,7 @@ export function bootstrap(root: HTMLElement): void {
   }
 
   function clampCurrentCamera(): void {
-    camera = clampCamera(camera, viewport.width, viewport.height, worldWidth, worldHeight);
+    camera = clampCamera(camera, cameraViewport().width, cameraViewport().height, worldWidth, worldHeight);
   }
 
   window.addEventListener("resize", () => {
@@ -741,8 +749,8 @@ export function bootstrap(root: HTMLElement): void {
       camera,
       tile.x * TILE_SIZE,
       tile.y * TILE_SIZE,
-      viewport.width,
-      viewport.height,
+      cameraViewport().width,
+      cameraViewport().height,
       worldWidth,
       worldHeight,
     );
@@ -1095,8 +1103,8 @@ ${unitDefinition.description}`,
         camera,
         point.x - cameraDragLast.x,
         point.y - cameraDragLast.y,
-        viewport.width,
-        viewport.height,
+        cameraViewport().width,
+        cameraViewport().height,
         worldWidth,
         worldHeight,
       );
@@ -1151,8 +1159,8 @@ ${unitDefinition.description}`,
         point.x,
         point.y,
         Math.exp(-deltaYPx * 0.001),
-        viewport.width,
-        viewport.height,
+        cameraViewport().width,
+        cameraViewport().height,
         worldWidth,
         worldHeight,
       );
@@ -1177,8 +1185,8 @@ ${unitDefinition.description}`,
       camera,
       (dx / length) * speedWorldPx * deltaSeconds,
       (dy / length) * speedWorldPx * deltaSeconds,
-      viewport.width,
-      viewport.height,
+      cameraViewport().width,
+      cameraViewport().height,
       worldWidth,
       worldHeight,
     );
@@ -1253,7 +1261,7 @@ ${unitDefinition.description}`,
       placementGhost: currentPlacementGhost(),
     }, sprites);
     minimapCtx.clearRect(0, 0, minimapCanvas.width, minimapCanvas.height);
-    drawMinimapInLayout(minimapCtx, state, camera, viewport, hudMinimapLayout());
+    drawMinimapInLayout(minimapCtx, state, camera, cameraViewport(), hudMinimapLayout());
     requestAnimationFrame(frame);
   }
 
