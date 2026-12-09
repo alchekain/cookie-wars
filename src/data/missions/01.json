@@ -1,0 +1,55 @@
+{
+  "id": "01",
+  "title": "Первая крошка",
+  "briefing": "Привет, маленький полководец! Пёсики нашли первую кладовую печенек. Собери припасы, построй два уютных домика и не испугайся любопытного кошачьего следопыта — он просто придёт поиграть.",
+  "playerFaction": "dogs",
+  "aiFaction": "cats",
+  "aiDifficulty": "easy",
+  "map": {
+    "width": 64,
+    "height": 64,
+    "playerStart": { "x": 5, "y": 5 },
+    "aiStart": { "x": 58, "y": 58 },
+    "waterRects": [],
+    "waterCircles": [{ "x": 31, "y": 30, "radius": 3 }],
+    "roads": [
+      { "x": 5, "y": 8, "width": 20, "height": 1 },
+      { "x": 44, "y": 54, "width": 15, "height": 1 }
+    ],
+    "resourceClusters": [
+      { "type": "cookies", "x": 10, "y": 6 },
+      { "type": "materials", "x": 5, "y": 12 },
+      { "type": "cookies", "x": 53, "y": 55 },
+      { "type": "materials", "x": 58, "y": 50 }
+    ]
+  },
+  "startingResources": {
+    "dogs": { "cookies": 120, "materials": 100 },
+    "cats": { "cookies": 180, "materials": 150 }
+  },
+  "startingUnits": [
+    { "defId": "dog_builder", "x": 8, "y": 4 },
+    { "defId": "dog_builder", "x": 8, "y": 5 },
+    { "defId": "cat_builder", "x": 54, "y": 55 },
+    { "defId": "cat_builder", "x": 54, "y": 56 },
+    { "defId": "cat_scout", "x": 18, "y": 15 }
+  ],
+  "startingBuildings": [
+    { "defId": "dog_townhall", "x": 3, "y": 3 },
+    { "defId": "cat_townhall", "x": 56, "y": 56 }
+  ],
+  "victory": {
+    "title": "Ура, первая победа!",
+    "text": "Печеньки собраны, домики построены, а гостья-следопыт устала и побежала отдыхать. Отличная работа!",
+    "objectives": [
+      { "type": "resources", "cookies": 220, "materials": 150 },
+      { "type": "buildingCount", "kind": "house", "count": 2 },
+      { "type": "tiredEnemyUnits", "count": 1 }
+    ]
+  },
+  "defeat": {
+    "type": "townhall",
+    "title": "Попробуем ещё раз?",
+    "text": "Ратуша устала и сложилась на отдых. Ничего страшного — соберёмся и начнём заново!"
+  }
+}

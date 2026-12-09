@@ -11,7 +11,10 @@
     "supplyProvided": 12,
     "canTrain": ["dog_builder"],
     "buildTimeTicks": 1200,
-    "isResourceDropOff": true
+    "isResourceDropOff": true,
+    "attack": 0,
+    "attackRange": 0,
+    "attackCooldownTicks": 0
   },
   {
     "id": "dog_house",
@@ -25,7 +28,10 @@
     "supplyProvided": 8,
     "canTrain": [],
     "buildTimeTicks": 300,
-    "isResourceDropOff": false
+    "isResourceDropOff": false,
+    "attack": 0,
+    "attackRange": 0,
+    "attackCooldownTicks": 0
   },
   {
     "id": "dog_school",
@@ -39,7 +45,10 @@
     "supplyProvided": 4,
     "canTrain": ["dog_defender", "dog_scout", "dog_healer"],
     "buildTimeTicks": 600,
-    "isResourceDropOff": false
+    "isResourceDropOff": false,
+    "attack": 0,
+    "attackRange": 0,
+    "attackCooldownTicks": 0
   },
   {
     "id": "dog_workshop",
@@ -53,7 +62,10 @@
     "supplyProvided": 4,
     "canTrain": ["dog_ranged", "dog_trickster"],
     "buildTimeTicks": 700,
-    "isResourceDropOff": false
+    "isResourceDropOff": false,
+    "attack": 0,
+    "attackRange": 0,
+    "attackCooldownTicks": 0
   },
   {
     "id": "dog_tower",
@@ -67,7 +79,10 @@
     "supplyProvided": 0,
     "canTrain": [],
     "buildTimeTicks": 500,
-    "isResourceDropOff": false
+    "isResourceDropOff": false,
+    "attack": 6,
+    "attackRange": 7,
+    "attackCooldownTicks": 30
   },
   {
     "id": "cat_townhall",
@@ -81,7 +96,10 @@
     "supplyProvided": 12,
     "canTrain": ["cat_builder"],
     "buildTimeTicks": 1200,
-    "isResourceDropOff": true
+    "isResourceDropOff": true,
+    "attack": 0,
+    "attackRange": 0,
+    "attackCooldownTicks": 0
   },
   {
     "id": "cat_house",
@@ -95,7 +113,10 @@
     "supplyProvided": 8,
     "canTrain": [],
     "buildTimeTicks": 300,
-    "isResourceDropOff": false
+    "isResourceDropOff": false,
+    "attack": 0,
+    "attackRange": 0,
+    "attackCooldownTicks": 0
   },
   {
     "id": "cat_school",
@@ -109,7 +130,10 @@
     "supplyProvided": 4,
     "canTrain": ["cat_defender", "cat_scout", "cat_healer"],
     "buildTimeTicks": 600,
-    "isResourceDropOff": false
+    "isResourceDropOff": false,
+    "attack": 0,
+    "attackRange": 0,
+    "attackCooldownTicks": 0
   },
   {
     "id": "cat_workshop",
@@ -123,7 +147,10 @@
     "supplyProvided": 4,
     "canTrain": ["cat_ranged", "cat_trickster"],
     "buildTimeTicks": 700,
-    "isResourceDropOff": false
+    "isResourceDropOff": false,
+    "attack": 0,
+    "attackRange": 0,
+    "attackCooldownTicks": 0
   },
   {
     "id": "cat_tower",
@@ -137,6 +164,9 @@
     "supplyProvided": 0,
     "canTrain": [],
     "buildTimeTicks": 500,
-    "isResourceDropOff": false
+    "isResourceDropOff": false,
+    "attack": 6,
+    "attackRange": 7,
+    "attackCooldownTicks": 30
   }
 ]

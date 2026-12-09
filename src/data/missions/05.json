@@ -1,0 +1,75 @@
+{
+  "id": "05",
+  "title": "Великая битва за банку",
+  "briefing": "Самая большая банка печенек ждёт на холме дружбы! Королевство Гав и Мур-Империя собрали всех строителей, охранников, докторов, следопытов, мячикомётчиков и хитрюг. Победит тот, кто играет добрее и умнее!",
+  "playerFaction": "dogs",
+  "aiFaction": "cats",
+  "aiDifficulty": "hard",
+  "map": {
+    "width": 64,
+    "height": 64,
+    "playerStart": { "x": 5, "y": 5 },
+    "aiStart": { "x": 58, "y": 58 },
+    "waterRects": [{ "x": 30, "y": 0, "width": 3, "height": 22 }],
+    "waterCircles": [
+      { "x": 31, "y": 34, "radius": 6 },
+      { "x": 16, "y": 47, "radius": 3 },
+      { "x": 48, "y": 18, "radius": 3 }
+    ],
+    "roads": [
+      { "x": 0, "y": 32, "width": 64, "height": 1 },
+      { "x": 5, "y": 8, "width": 18, "height": 1 },
+      { "x": 42, "y": 54, "width": 17, "height": 1 },
+      { "x": 24, "y": 24, "width": 16, "height": 1 },
+      { "x": 24, "y": 41, "width": 16, "height": 1 }
+    ],
+    "resourceClusters": [
+      { "type": "cookies", "x": 10, "y": 6 },
+      { "type": "materials", "x": 5, "y": 12 },
+      { "type": "cookies", "x": 18, "y": 28 },
+      { "type": "materials", "x": 14, "y": 24 },
+      { "type": "cookies", "x": 42, "y": 34 },
+      { "type": "materials", "x": 46, "y": 30 },
+      { "type": "cookies", "x": 53, "y": 55 },
+      { "type": "materials", "x": 58, "y": 50 }
+    ]
+  },
+  "startingResources": {
+    "dogs": { "cookies": 360, "materials": 320 },
+    "cats": { "cookies": 420, "materials": 360 }
+  },
+  "startingUnits": [
+    { "defId": "dog_builder", "x": 8, "y": 4 },
+    { "defId": "dog_builder", "x": 8, "y": 5 },
+    { "defId": "dog_builder", "x": 9, "y": 4 },
+    { "defId": "dog_defender", "x": 9, "y": 5 },
+    { "defId": "dog_scout", "x": 10, "y": 5 },
+    { "defId": "cat_builder", "x": 54, "y": 55 },
+    { "defId": "cat_builder", "x": 54, "y": 56 },
+    { "defId": "cat_builder", "x": 53, "y": 55 },
+    { "defId": "cat_defender", "x": 52, "y": 55 },
+    { "defId": "cat_defender", "x": 52, "y": 56 },
+    { "defId": "cat_ranged", "x": 51, "y": 55 },
+    { "defId": "cat_scout", "x": 50, "y": 55 },
+    { "defId": "cat_healer", "x": 51, "y": 56 }
+  ],
+  "startingBuildings": [
+    { "defId": "dog_townhall", "x": 3, "y": 3 },
+    { "defId": "dog_house", "x": 8, "y": 2 },
+    { "defId": "cat_townhall", "x": 56, "y": 56 },
+    { "defId": "cat_house", "x": 52, "y": 58 },
+    { "defId": "cat_school", "x": 51, "y": 52 },
+    { "defId": "cat_workshop", "x": 56, "y": 51 },
+    { "defId": "cat_tower", "x": 49, "y": 55 }
+  ],
+  "victory": {
+    "title": "Банка печенек найдена!",
+    "text": "Королевство Гав победило в самой дружелюбной битве. Все устали, все живы, а печенек хватит на всех!",
+    "objectives": [{ "type": "enemyBuildingsRemaining", "count": 0 }]
+  },
+  "defeat": {
+    "type": "townhall",
+    "title": "Банка спряталась снова",
+    "text": "Ратуша устала после большой игры. Перестроим базу, позовём друзей и попробуем ещё раз!"
+  }
+}

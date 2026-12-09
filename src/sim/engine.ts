@@ -4,6 +4,7 @@ import { createFogGrid, updateFog, type VisionSource } from "./fog";
 import { createDemoMap, getTile, inBounds, isWalkable, tileIndex } from "./map";
 import { findPath } from "./pathfinding";
 import type {
+  AttackOrder,
   Building,
   BuildingDef,
   ConstructOrder,
@@ -12,7 +13,10 @@ import type {
   HarvestOrder,
   MoveOrder,
   PlayerResources,
+  Projectile,
   ResourceType,
+  RestOrder,
+  Trap,
   Unit,
   UnitDef,
   UnitOrder,
@@ -21,6 +25,15 @@ import type {
 
 export const TICKS_PER_SECOND = 20;
 export const SECONDS_PER_TICK = 1 / TICKS_PER_SECOND;
+export const UNIT_ATTACK_COOLDOWN_TICKS = 20;
+export const AUTO_ATTACK_RANGE = 6;
+export const HEALER_COOLDOWN_TICKS = 20;
+export const HEALER_RANGE = 4;
+export const TRICKSTER_COOLDOWN_TICKS = 160;
+export const TRICKSTER_RANGE = 5;
+export const TRAP_DURATION_TICKS = 400;
+export const TRAP_SLOW_TICKS = 100;
+export const COLLAPSE_DURATION_TICKS = 200;
 
 const unitDefinitions = new Map<string, UnitDef>(
   (unitsJson as unknown as UnitDef[]).map((definition) => [definition.id, definition]),
@@ -55,7 +68,7 @@ function collectVisionSources(state: GameState, faction: Faction): VisionSource[
     .filter((unit) => unit.faction === faction)
     .map((unit) => ({ pos: unit.pos, radius: visionRadiusForUnit(unit) }));
   const buildingSources = state.buildings
-    .filter((building) => building.faction === faction)
+    .filter((building) => building.faction === faction && !building.collapsed)
     .map((building) => ({ pos: buildingCenter(building), radius: 6 }));
   return [...unitSources, ...buildingSources];
 }
@@ -80,7 +93,7 @@ function refreshFog(state: GameState): GameState {
   };
 }
 
-function makeUnit(id: number, defId: string, faction: Faction, pos: Vec2): Unit {
+export function makeUnit(id: number, defId: string, faction: Faction, pos: Vec2): Unit {
   const definition = getUnitDefinition(defId);
   if (!definition) {
     throw new Error(`Неизвестный юнит: ${defId}`);
@@ -95,10 +108,14 @@ function makeUnit(id: number, defId: string, faction: Faction, pos: Vec2): Unit 
     target: null,
     cargo: null,
     order: null,
+    attackCooldownTicks: 0,
+    abilityCooldownTicks: 0,
+    slowUntilTick: 0,
+    slowMultiplier: 1,
   };
 }
 
-function makeBuilding(
+export function makeBuilding(
   id: number,
   defId: string,
   faction: Faction,
@@ -118,6 +135,9 @@ function makeBuilding(
     buildProgress: underConstruction ? 0 : 1,
     underConstruction,
     trainingQueue: [],
+    attackCooldownTicks: 0,
+    collapsed: false,
+    collapseTicksRemaining: 0,
   };
 }
 
@@ -138,7 +158,7 @@ function deriveSupply(state: GameState, faction: Faction): Pick<PlayerResources,
     if (!buildingDefinition) {
       continue;
     }
-    if (!building.underConstruction) {
+    if (!building.underConstruction && !building.collapsed) {
       supplyMax += buildingDefinition.supplyProvided;
     }
     for (const job of building.trainingQueue) {
@@ -168,6 +188,11 @@ function withDerivedSupply(state: GameState): GameState {
   return { ...state, resources };
 }
 
+/** Пересчитывает supply и туман войны для вручную собранного состояния. */
+export function finalizeGameState(state: GameState): GameState {
+  return refreshFog(withDerivedSupply(state));
+}
+
 /** Создаёт детерминированное стартовое состояние экономики M2. */
 export function createInitialGameState(): GameState {
   const map = createDemoMap();
@@ -186,6 +211,12 @@ export function createInitialGameState(): GameState {
     fog: {
       dogs: createFogGrid(map.width, map.height),
       cats: createFogGrid(map.width, map.height),
+    },
+    projectiles: [],
+    traps: [],
+    combatStats: {
+      dogs: { tiredEnemyUnits: 0, collapsedEnemyBuildings: 0 },
+      cats: { tiredEnemyUnits: 0, collapsedEnemyBuildings: 0 },
     },
   };
   return refreshFog(withDerivedSupply(state));
@@ -481,12 +512,18 @@ function assignMovementToBuildingAdjacency(
   unit: Unit,
   building: Building,
   order: UnitOrder,
+  maxDistanceToBuilding?: number,
 ): Unit | null {
   const blocked = blockedBuildingTiles(state);
   const candidates = adjacentBuildingCandidates(building)
     .filter((tile) => {
       const index = tileIndex(state.map, tile.x, tile.y);
-      return index >= 0 && !blocked.has(index) && isWalkable(state.map, tile);
+      return (
+        index >= 0 &&
+        !blocked.has(index) &&
+        isWalkable(state.map, tile) &&
+        (maxDistanceToBuilding === undefined || distanceToBuilding(tile, building) <= maxDistanceToBuilding + 1e-9)
+      );
     })
     .sort(compareByDistanceThenTile(unit.pos));
 
@@ -532,6 +569,105 @@ export function orderConstruct(state: GameState, unitIds: readonly number[], bui
   return next;
 }
 
+function distanceBetween(a: Vec2, b: Vec2): number {
+  return Math.hypot(a.x - b.x, a.y - b.y);
+}
+
+function distanceToBuilding(pos: Vec2, building: Building): number {
+  const definition = getBuildingDefinition(building.defId);
+  if (!definition) {
+    return Number.POSITIVE_INFINITY;
+  }
+  const minX = building.pos.x;
+  const maxX = building.pos.x + definition.size.x - 1;
+  const minY = building.pos.y;
+  const maxY = building.pos.y + definition.size.y - 1;
+  const closestX = Math.max(minX, Math.min(maxX, pos.x));
+  const closestY = Math.max(minY, Math.min(maxY, pos.y));
+  return Math.hypot(pos.x - closestX, pos.y - closestY);
+}
+
+function isTargetableUnit(unit: Unit): boolean {
+  return unit.hp > 0 && unit.status !== "tired" && unit.status !== "resting";
+}
+
+function isTargetableBuilding(building: Building): boolean {
+  return !building.collapsed;
+}
+
+interface AttackTargetInfo {
+  pos: Vec2;
+  distance: number;
+}
+
+function getAttackTargetInfo(
+  state: GameState,
+  faction: Faction,
+  targetKind: "unit" | "building",
+  targetId: number,
+  from: Vec2,
+): AttackTargetInfo | null {
+  if (targetKind === "unit") {
+    const target = state.units.find((unit) => unit.id === targetId);
+    if (!target || target.faction === faction || !isTargetableUnit(target)) {
+      return null;
+    }
+    return { pos: target.pos, distance: distanceBetween(from, target.pos) };
+  }
+
+  const target = state.buildings.find((building) => building.id === targetId);
+  if (!target || target.faction === faction || !isTargetableBuilding(target)) {
+    return null;
+  }
+  return { pos: buildingCenter(target), distance: distanceToBuilding(from, target) };
+}
+
+/** Приказ боевым юнитам дружелюбно обстрелять мягкими снарядами цель противника. */
+export function orderAttack(
+  state: GameState,
+  unitIds: readonly number[],
+  targetKind: "unit" | "building",
+  targetId: number,
+): GameState {
+  let next = state;
+  for (const unitId of unitIds) {
+    const unit = next.units.find((candidate) => candidate.id === unitId);
+    const definition = unit ? getUnitDefinition(unit.defId) : undefined;
+    if (!unit || !definition || definition.attack <= 0 || !isActive(unit)) {
+      continue;
+    }
+    const targetInfo = getAttackTargetInfo(next, unit.faction, targetKind, targetId, unit.pos);
+    if (!targetInfo) {
+      continue;
+    }
+
+    const order: AttackOrder = { type: "attack", targetKind, targetId };
+    if (targetInfo.distance <= definition.attackRange + 1e-9) {
+      next = replaceUnit(next, {
+        ...unit,
+        status: "idle",
+        target: null,
+        path: undefined,
+        pathIndex: undefined,
+        order,
+      });
+      continue;
+    }
+
+    let moved: Unit | null = null;
+    if (targetKind === "building") {
+      const target = next.buildings.find((building) => building.id === targetId);
+      moved = target ? assignMovementToBuildingAdjacency(next, unit, target, order, definition.attackRange) : null;
+    } else {
+      moved = assignMovement(next, unit, targetInfo.pos, order);
+    }
+    if (moved) {
+      next = replaceUnit(next, moved);
+    }
+  }
+  return next;
+}
+
 /** Контекстный приказ ПКМ: ресурс — добыча, недостроенное здание — постройка, иначе движение. */
 export function orderContextCommand(state: GameState, unitIds: readonly number[], target: Vec2): GameState {
   const tilePos = { x: Math.floor(target.x), y: Math.floor(target.y) };
@@ -543,17 +679,54 @@ export function orderContextCommand(state: GameState, unitIds: readonly number[]
   }
 
   const builders = units.filter((unit) => isBuilder(unit)).map((unit) => unit.id);
-  const others = units.filter((unit) => !isBuilder(unit)).map((unit) => unit.id);
+  const attackers = units
+    .filter((unit) => (getUnitDefinition(unit.defId)?.attack ?? 0) > 0)
+    .map((unit) => unit.id);
   const building = getBuildingAt(state, tilePos);
   const tile = getTile(state.map, tilePos);
+  const enemyUnit = state.units.find(
+    (candidate) =>
+      units.some(
+        (unit) =>
+          unit.faction !== candidate.faction &&
+          state.fog[unit.faction][tileIndex(state.map, tilePos.x, tilePos.y)] === "visible",
+      ) &&
+      isTargetableUnit(candidate) &&
+      Math.floor(candidate.pos.x + 0.5) === tilePos.x &&
+      Math.floor(candidate.pos.y + 0.5) === tilePos.y,
+  );
   let next = state;
 
-  if (building?.underConstruction && builders.length > 0) {
+  if (enemyUnit && attackers.length > 0) {
+    next = orderAttack(next, attackers, "unit", enemyUnit.id);
+    const passive = units
+      .filter((unit) => !attackers.includes(unit.id))
+      .map((unit) => unit.id);
+    return passive.length > 0 ? orderMoveGroup(next, passive, tilePos) : next;
+  }
+  if (
+    building &&
+    units.some(
+      (unit) =>
+        unit.faction !== building.faction &&
+        state.fog[unit.faction][tileIndex(state.map, tilePos.x, tilePos.y)] !== "hidden",
+    ) &&
+    attackers.length > 0
+  ) {
+    next = orderAttack(next, attackers, "building", building.id);
+    const passive = units
+      .filter((unit) => !attackers.includes(unit.id))
+      .map((unit) => unit.id);
+    return passive.length > 0 ? orderMoveGroup(next, passive, tilePos) : next;
+  }
+  if (building?.underConstruction && builders.length > 0 && units.some((unit) => unit.faction === building.faction)) {
     next = orderConstruct(next, builders, building.id);
+    const others = units.filter((unit) => !isBuilder(unit)).map((unit) => unit.id);
     return others.length > 0 ? orderMoveGroup(next, others, tilePos) : next;
   }
   if ((tile === "cookies" || tile === "materials") && builders.length > 0) {
     next = orderHarvest(next, builders, tilePos);
+    const others = units.filter((unit) => !isBuilder(unit)).map((unit) => unit.id);
     return others.length > 0 ? orderMoveGroup(next, others, tilePos) : next;
   }
   return orderMoveGroup(next, units.map((unit) => unit.id), tilePos);
@@ -666,7 +839,7 @@ export function queueUnitTraining(state: GameState, buildingId: number, unitDefI
   const suppliedState = withDerivedSupply(state);
   const building = suppliedState.buildings.find((candidate) => candidate.id === buildingId);
   const unitDefinition = getUnitDefinition(unitDefId);
-  if (!building || !unitDefinition || building.underConstruction) {
+  if (!building || !unitDefinition || building.underConstruction || building.collapsed) {
     return state;
   }
   const buildingDefinition = getBuildingDefinition(building.defId);
@@ -715,7 +888,7 @@ export function queueUnitTraining(state: GameState, buildingId: number, unitDefI
 function findNearestDropOff(state: GameState, faction: Faction, from: Vec2): Building | undefined {
   return state.buildings
     .filter((building) => {
-      if (building.faction !== faction || building.underConstruction) {
+      if (building.faction !== faction || building.underConstruction || building.collapsed) {
         return false;
       }
       return getBuildingDefinition(building.defId)?.isResourceDropOff === true;
@@ -777,7 +950,8 @@ function addCargoToResources(state: GameState, faction: Faction, cargoType: Reso
 
 function processHarvestOrder(state: GameState, unit: Unit, order: HarvestOrder): GameState {
   const definition = getUnitDefinition(unit.defId);
-  if (!definition || definition.gatherRate <= 0 || definition.carryCapacity <= 0) {
+  const effectiveGatherRate = definition ? definition.gatherRate * (unit.gatherRateMultiplier ?? 1) : 0;
+  if (!definition || effectiveGatherRate <= 0 || definition.carryCapacity <= 0) {
     return replaceUnit(state, clearUnitOrder({ ...unit, status: "idle" }));
   }
 
@@ -786,7 +960,7 @@ function processHarvestOrder(state: GameState, unit: Unit, order: HarvestOrder):
       return state;
     }
     if (sameTile(unit.pos, order.resourcePos)) {
-      const gatherTicks = Math.max(1, Math.ceil(definition.carryCapacity / definition.gatherRate));
+      const gatherTicks = Math.max(1, Math.ceil(definition.carryCapacity / effectiveGatherRate));
       return replaceUnit(state, {
         ...unit,
         status: "working",
@@ -870,7 +1044,7 @@ function completeBuildingIfReady(building: Building): Building {
 
 function processConstructOrder(state: GameState, unit: Unit, order: ConstructOrder): GameState {
   const building = state.buildings.find((candidate) => candidate.id === order.buildingId);
-  if (!building || !building.underConstruction) {
+  if (!building || !building.underConstruction || building.collapsed) {
     return replaceUnit(state, clearUnitOrder({ ...unit, status: "idle" }));
   }
 
@@ -916,6 +1090,519 @@ function processConstructOrder(state: GameState, unit: Unit, order: ConstructOrd
   });
 }
 
+function spawnProjectile(
+  state: GameState,
+  faction: Faction,
+  source: Vec2,
+  target: Vec2,
+  targetKind: "unit" | "building",
+  targetId: number,
+  damage: number,
+): GameState {
+  const projectile: Projectile = {
+    id: nextId(state.projectiles),
+    faction,
+    source: { ...source },
+    target: { ...target },
+    targetKind,
+    targetId,
+    createdTick: state.tick,
+    impactTick: state.tick + Math.max(3, Math.ceil(distanceBetween(source, target) * 2)),
+    damage,
+  };
+  return { ...state, projectiles: [...state.projectiles, projectile] };
+}
+
+function incrementCombatStat(
+  state: GameState,
+  faction: Faction,
+  key: "tiredEnemyUnits" | "collapsedEnemyBuildings",
+): GameState {
+  return {
+    ...state,
+    combatStats: {
+      ...state.combatStats,
+      [faction]: {
+        ...state.combatStats[faction],
+        [key]: state.combatStats[faction][key] + 1,
+      },
+    },
+  };
+}
+
+function applyDamageToUnit(state: GameState, target: Unit, rawDamage: number, attackerFaction: Faction): GameState {
+  const definition = getUnitDefinition(target.defId);
+  const damage = Math.max(1, rawDamage - (definition?.armor ?? 0));
+  const hp = target.hp - damage;
+  if (hp > 0) {
+    return replaceUnit(state, { ...target, hp });
+  }
+
+  const tiredState = incrementCombatStat(state, attackerFaction, "tiredEnemyUnits");
+  return replaceUnit(tiredState, {
+    ...target,
+    hp: 0,
+    status: "tired",
+    target: null,
+    path: undefined,
+    pathIndex: undefined,
+    cargo: null,
+    order: null,
+    attackCooldownTicks: 0,
+    abilityCooldownTicks: 0,
+  });
+}
+
+function applyDamageToBuilding(state: GameState, target: Building, damage: number, attackerFaction: Faction): GameState {
+  const hp = target.hp - damage;
+  const damaged: Building =
+    hp > 0
+      ? { ...target, hp }
+      : {
+          ...target,
+          hp: 0,
+          collapsed: true,
+          collapseTicksRemaining: COLLAPSE_DURATION_TICKS,
+          trainingQueue: [],
+        };
+  const next = hp > 0 ? state : incrementCombatStat(state, attackerFaction, "collapsedEnemyBuildings");
+  return {
+    ...next,
+    buildings: next.buildings.map((building) => (building.id === target.id ? damaged : building)),
+  };
+}
+
+function applyProjectileImpact(state: GameState, projectile: Projectile): GameState {
+  if (projectile.targetKind === "unit") {
+    const target = state.units.find((unit) => unit.id === projectile.targetId);
+    if (!target || target.faction === projectile.faction || !isTargetableUnit(target)) {
+      return state;
+    }
+    return applyDamageToUnit(state, target, projectile.damage, projectile.faction);
+  }
+
+  const target = state.buildings.find((building) => building.id === projectile.targetId);
+  if (!target || target.faction === projectile.faction || !isTargetableBuilding(target)) {
+    return state;
+  }
+  return applyDamageToBuilding(state, target, projectile.damage, projectile.faction);
+}
+
+function advanceProjectiles(state: GameState): GameState {
+  let next = state;
+  const survivors: Projectile[] = [];
+  for (const projectile of state.projectiles) {
+    if (projectile.impactTick > state.tick) {
+      survivors.push(projectile);
+    } else {
+      next = applyProjectileImpact(next, projectile);
+    }
+  }
+  return { ...next, projectiles: survivors };
+}
+
+function processAttackOrder(state: GameState, unit: Unit, order: AttackOrder): GameState {
+  const definition = getUnitDefinition(unit.defId);
+  if (!definition || definition.attack <= 0) {
+    return replaceUnit(state, clearUnitOrder({ ...unit, status: "idle" }));
+  }
+  const targetInfo = getAttackTargetInfo(state, unit.faction, order.targetKind, order.targetId, unit.pos);
+  if (!targetInfo) {
+    return replaceUnit(state, clearUnitOrder({ ...unit, status: "idle" }));
+  }
+
+  if (targetInfo.distance <= definition.attackRange + 1e-9) {
+    const stopped: Unit = {
+      ...unit,
+      status: "idle",
+      target: null,
+      path: undefined,
+      pathIndex: undefined,
+      order,
+    };
+    let next = replaceUnit(state, stopped);
+    if (unit.attackCooldownTicks <= 0) {
+      next = spawnProjectile(
+        next,
+        unit.faction,
+        unit.pos,
+        targetInfo.pos,
+        order.targetKind,
+        order.targetId,
+        definition.attack,
+      );
+      next = replaceUnit(next, { ...stopped, attackCooldownTicks: UNIT_ATTACK_COOLDOWN_TICKS });
+    }
+    return next;
+  }
+
+  if (unit.status === "moving") {
+    return state;
+  }
+  if (order.targetKind === "building") {
+    const target = state.buildings.find((building) => building.id === order.targetId);
+    if (!target) {
+      return state;
+    }
+    const moved = assignMovementToBuildingAdjacency(state, unit, target, order, definition.attackRange);
+    return moved ? replaceUnit(state, moved) : replaceUnit(state, clearUnitOrder({ ...unit, status: "idle" }));
+  }
+  return routeUnitToTile(state, unit, targetInfo.pos, order);
+}
+
+function nearestEnemyUnit(state: GameState, unit: Unit, maxDistance: number): Unit | undefined {
+  return state.units
+    .filter(
+      (candidate) =>
+        candidate.faction !== unit.faction &&
+        isTargetableUnit(candidate) &&
+        distanceBetween(unit.pos, candidate.pos) <= maxDistance + 1e-9,
+    )
+    .sort((a, b) => {
+      const distanceA = distanceBetween(unit.pos, a.pos);
+      const distanceB = distanceBetween(unit.pos, b.pos);
+      return distanceA === distanceB ? a.id - b.id : distanceA - distanceB;
+    })[0];
+}
+
+function nearestEnemyBuilding(state: GameState, unit: Unit, maxDistance: number): Building | undefined {
+  return state.buildings
+    .filter(
+      (candidate) =>
+        candidate.faction !== unit.faction &&
+        isTargetableBuilding(candidate) &&
+        distanceToBuilding(unit.pos, candidate) <= maxDistance + 1e-9,
+    )
+    .sort((a, b) => {
+      const distanceA = distanceToBuilding(unit.pos, a);
+      const distanceB = distanceToBuilding(unit.pos, b);
+      return distanceA === distanceB ? a.id - b.id : distanceA - distanceB;
+    })[0];
+}
+
+function processAutoAcquisition(state: GameState): GameState {
+  let next = state;
+  for (const sourceUnit of state.units) {
+    const unit = next.units.find((candidate) => candidate.id === sourceUnit.id);
+    const definition = unit ? getUnitDefinition(unit.defId) : undefined;
+    if (!unit || !definition || definition.attack <= 0 || !isActive(unit) || unit.order) {
+      continue;
+    }
+
+    const enemyUnit = nearestEnemyUnit(next, unit, AUTO_ATTACK_RANGE);
+    if (enemyUnit) {
+      next = orderAttack(next, [unit.id], "unit", enemyUnit.id);
+      continue;
+    }
+    const enemyBuilding = nearestEnemyBuilding(next, unit, AUTO_ATTACK_RANGE);
+    if (enemyBuilding) {
+      next = orderAttack(next, [unit.id], "building", enemyBuilding.id);
+    }
+  }
+  return next;
+}
+
+function findNearestRestBuilding(state: GameState, faction: Faction, from: Vec2): Building | undefined {
+  return state.buildings
+    .filter((building) => {
+      if (building.faction !== faction || building.underConstruction || building.collapsed) {
+        return false;
+      }
+      const kind = getBuildingDefinition(building.defId)?.kind;
+      return kind === "house" || kind === "townhall";
+    })
+    .sort((a, b) => {
+      const distanceA = distanceBetween(buildingCenter(a), from);
+      const distanceB = distanceBetween(buildingCenter(b), from);
+      return distanceA === distanceB ? a.id - b.id : distanceA - distanceB;
+    })[0];
+}
+
+function processRestOrder(state: GameState, unit: Unit, order: RestOrder): GameState {
+  const definition = getUnitDefinition(unit.defId);
+  if (!definition) {
+    return replaceUnit(state, { ...unit, order: null, status: "idle" });
+  }
+  if (unit.hp >= definition.maxHp) {
+    return replaceUnit(state, { ...unit, hp: definition.maxHp, status: "idle", order: null });
+  }
+
+  if (order.phase === "recovering") {
+    const hp = Math.min(definition.maxHp, unit.hp + 1);
+    return replaceUnit(state, {
+      ...unit,
+      hp,
+      status: hp >= definition.maxHp ? "idle" : "resting",
+      order: hp >= definition.maxHp ? null : order,
+    });
+  }
+
+  const home = order.homeId === null ? undefined : state.buildings.find((building) => building.id === order.homeId);
+  if (unit.path && unit.target) {
+    return state;
+  }
+  if (home && !home.collapsed && !home.underConstruction && isAdjacentToBuilding(unit.pos, home)) {
+    return replaceUnit(state, {
+      ...unit,
+      status: "resting",
+      target: null,
+      path: undefined,
+      pathIndex: undefined,
+      order: { ...order, phase: "recovering" },
+    });
+  }
+  if (home && !home.collapsed && !home.underConstruction) {
+    const moved = assignMovementToBuildingAdjacency(state, unit, home, order);
+    if (moved) {
+      return replaceUnit(state, { ...moved, status: "tired" });
+    }
+  }
+  return replaceUnit(state, {
+    ...unit,
+    status: "resting",
+    order: { type: "rest", homeId: null, phase: "recovering" },
+  });
+}
+
+function processTiredUnits(state: GameState): GameState {
+  let next = state;
+  for (const sourceUnit of state.units) {
+    const unit = next.units.find((candidate) => candidate.id === sourceUnit.id);
+    if (!unit || unit.hp > 0 || unit.status !== "tired" || unit.order?.type === "rest") {
+      continue;
+    }
+
+    const home = findNearestRestBuilding(next, unit.faction, unit.pos);
+    const order: RestOrder = { type: "rest", homeId: home?.id ?? null, phase: "toHome" };
+    if (home && isAdjacentToBuilding(unit.pos, home)) {
+      next = replaceUnit(next, { ...unit, status: "resting", order: { ...order, phase: "recovering" } });
+      continue;
+    }
+    if (home) {
+      const moved = assignMovementToBuildingAdjacency(next, unit, home, order);
+      if (moved) {
+        next = replaceUnit(next, { ...moved, status: "tired" });
+        continue;
+      }
+    }
+    next = replaceUnit(next, { ...unit, status: "resting", order: { ...order, phase: "recovering" } });
+  }
+  return next;
+}
+
+function processHealers(state: GameState): GameState {
+  let next = state;
+  for (const sourceHealer of state.units) {
+    const healer = next.units.find((candidate) => candidate.id === sourceHealer.id);
+    const definition = healer ? getUnitDefinition(healer.defId) : undefined;
+    if (
+      !healer ||
+      !definition ||
+      definition.role !== "healer" ||
+      definition.healPower <= 0 ||
+      !isActive(healer) ||
+      healer.abilityCooldownTicks > 0
+    ) {
+      continue;
+    }
+
+    const patient = next.units
+      .filter((candidate) => {
+        if (candidate.faction !== healer.faction || candidate.hp <= 0) {
+          return false;
+        }
+        const candidateDefinition = getUnitDefinition(candidate.defId);
+        return (
+          candidate.hp < (candidateDefinition?.maxHp ?? candidate.hp) &&
+          distanceBetween(healer.pos, candidate.pos) <= HEALER_RANGE + 1e-9
+        );
+      })
+      .sort((a, b) => {
+        const maxA = getUnitDefinition(a.defId)?.maxHp ?? 1;
+        const maxB = getUnitDefinition(b.defId)?.maxHp ?? 1;
+        const ratioA = a.hp / maxA;
+        const ratioB = b.hp / maxB;
+        return ratioA === ratioB ? a.id - b.id : ratioA - ratioB;
+      })[0];
+    if (!patient) {
+      continue;
+    }
+
+    const patientDefinition = getUnitDefinition(patient.defId);
+    const healed = {
+      ...patient,
+      hp: Math.min(patientDefinition?.maxHp ?? patient.hp, patient.hp + definition.healPower),
+    };
+    next = replaceUnit(next, healed);
+    const updatedHealer = next.units.find((candidate) => candidate.id === healer.id);
+    if (updatedHealer) {
+      next = replaceUnit(next, { ...updatedHealer, abilityCooldownTicks: HEALER_COOLDOWN_TICKS });
+    }
+  }
+  return next;
+}
+
+function trapPlacementValid(state: GameState, pos: Vec2): boolean {
+  const tile = { x: Math.round(pos.x), y: Math.round(pos.y) };
+  const index = tileIndex(state.map, tile.x, tile.y);
+  return index >= 0 && isWalkable(state.map, tile) && !blockedBuildingTiles(state).has(index);
+}
+
+function chooseTrapPosition(state: GameState, trickster: Unit, enemy: Unit): Vec2 | null {
+  const midpoint = {
+    x: Math.round((trickster.pos.x + enemy.pos.x) / 2),
+    y: Math.round((trickster.pos.y + enemy.pos.y) / 2),
+  };
+  const candidates = [
+    midpoint,
+    { x: Math.floor(enemy.pos.x), y: Math.floor(enemy.pos.y) },
+    { x: Math.round(trickster.pos.x), y: Math.round(trickster.pos.y) },
+  ];
+  for (const candidate of candidates) {
+    if (
+      trapPlacementValid(state, candidate) &&
+      !state.traps.some((trap) => sameTile(trap.pos, candidate))
+    ) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
+function processTricksters(state: GameState): GameState {
+  let next = state;
+  for (const sourceTrickster of state.units) {
+    const trickster = next.units.find((candidate) => candidate.id === sourceTrickster.id);
+    const definition = trickster ? getUnitDefinition(trickster.defId) : undefined;
+    if (
+      !trickster ||
+      !definition ||
+      definition.role !== "trickster" ||
+      !isActive(trickster) ||
+      trickster.abilityCooldownTicks > 0
+    ) {
+      continue;
+    }
+
+    const enemy = nearestEnemyUnit(next, trickster, TRICKSTER_RANGE);
+    if (!enemy) {
+      continue;
+    }
+    const trapPos = chooseTrapPosition(next, trickster, enemy);
+    if (!trapPos) {
+      continue;
+    }
+
+    const trap: Trap = {
+      id: nextId(next.traps),
+      faction: trickster.faction,
+      pos: trapPos,
+      remainingTicks: TRAP_DURATION_TICKS,
+      slowTicks: TRAP_SLOW_TICKS,
+      slowMultiplier: 0.5,
+    };
+    next = { ...next, traps: [...next.traps, trap] };
+    const updatedTrickster = next.units.find((candidate) => candidate.id === trickster.id);
+    if (updatedTrickster) {
+      next = replaceUnit(next, { ...updatedTrickster, abilityCooldownTicks: TRICKSTER_COOLDOWN_TICKS });
+    }
+  }
+  return next;
+}
+
+function processTraps(state: GameState): GameState {
+  const units = [...state.units];
+  const remainingTraps: Trap[] = [];
+
+  for (const trap of state.traps) {
+    const victimIndex = units.findIndex(
+      (unit) => unit.faction !== trap.faction && isTargetableUnit(unit) && sameTile(unit.pos, trap.pos),
+    );
+    if (victimIndex >= 0) {
+      const victim = units[victimIndex];
+      units[victimIndex] = {
+        ...victim,
+        slowUntilTick: state.tick + trap.slowTicks,
+        slowMultiplier: trap.slowMultiplier,
+      };
+      continue;
+    }
+    if (trap.remainingTicks > 1) {
+      remainingTraps.push({ ...trap, remainingTicks: trap.remainingTicks - 1 });
+    }
+  }
+
+  return { ...state, units, traps: remainingTraps };
+}
+
+function processTowers(state: GameState): GameState {
+  let next = state;
+  for (const sourceBuilding of state.buildings) {
+    const building = next.buildings.find((candidate) => candidate.id === sourceBuilding.id);
+    const definition = building ? getBuildingDefinition(building.defId) : undefined;
+    if (
+      !building ||
+      !definition ||
+      definition.attack <= 0 ||
+      building.underConstruction ||
+      building.collapsed ||
+      building.attackCooldownTicks > 0
+    ) {
+      continue;
+    }
+
+    const target = next.units
+      .filter(
+        (unit) =>
+          unit.faction !== building.faction &&
+          isTargetableUnit(unit) &&
+          distanceToBuilding(unit.pos, building) <= definition.attackRange + 1e-9,
+      )
+      .sort((a, b) => {
+        const distanceA = distanceToBuilding(a.pos, building);
+        const distanceB = distanceToBuilding(b.pos, building);
+        return distanceA === distanceB ? a.id - b.id : distanceA - distanceB;
+      })[0];
+    if (!target) {
+      continue;
+    }
+
+    next = spawnProjectile(
+      next,
+      building.faction,
+      buildingCenter(building),
+      target.pos,
+      "unit",
+      target.id,
+      definition.attack,
+    );
+    next = {
+      ...next,
+      buildings: next.buildings.map((candidate) =>
+        candidate.id === building.id
+          ? { ...candidate, attackCooldownTicks: definition.attackCooldownTicks }
+          : candidate,
+      ),
+    };
+  }
+  return next;
+}
+
+function advanceCollapsedBuildings(state: GameState): GameState {
+  let changed = false;
+  const buildings = state.buildings.flatMap((building) => {
+    if (!building.collapsed) {
+      return [building];
+    }
+    changed = true;
+    if (building.collapseTicksRemaining <= 1) {
+      return [];
+    }
+    return [{ ...building, collapseTicksRemaining: building.collapseTicksRemaining - 1 }];
+  });
+  return changed ? { ...state, buildings } : state;
+}
+
 function processUnitOrder(state: GameState, unitId: number): GameState {
   const unit = state.units.find((candidate) => candidate.id === unitId);
   if (!unit?.order) {
@@ -928,6 +1615,12 @@ function processUnitOrder(state: GameState, unitId: number): GameState {
   if (unit.order.type === "harvest") {
     return processHarvestOrder(state, unit, unit.order);
   }
+  if (unit.order.type === "attack") {
+    return processAttackOrder(state, unit, unit.order);
+  }
+  if (unit.order.type === "rest") {
+    return processRestOrder(state, unit, unit.order);
+  }
   return processConstructOrder(state, unit, unit.order);
 }
 
@@ -935,7 +1628,7 @@ function finishMovement(unit: Unit, pos: Vec2): Unit {
   return {
     ...unit,
     pos: { ...pos },
-    status: "idle",
+    status: unit.order?.type === "rest" ? "tired" : "idle",
     target: null,
     path: undefined,
     pathIndex: undefined,
@@ -993,17 +1686,20 @@ function rerouteAroundBuildings(state: GameState, unit: Unit): Unit {
 }
 
 function advanceUnit(state: GameState, unit: Unit): Unit {
-  if (unit.status !== "moving" || !unit.path || unit.path.length === 0) {
+  const restingHome = unit.status === "tired" && unit.order?.type === "rest";
+  if ((unit.status !== "moving" && !restingHome) || !unit.path || unit.path.length === 0) {
     return unit;
   }
 
-  const rerouted = rerouteAroundBuildings(state, unit);
-  if (rerouted.status !== "moving" || !rerouted.path || rerouted.path.length === 0) {
+  const reroutedBase = rerouteAroundBuildings(state, unit);
+  const rerouted = restingHome && reroutedBase.status === "moving" ? { ...reroutedBase, status: "tired" as const } : reroutedBase;
+  if ((rerouted.status !== "moving" && rerouted.status !== "tired") || !rerouted.path || rerouted.path.length === 0) {
     return rerouted;
   }
 
   const definition = getUnitDefinition(rerouted.defId);
-  const speed = definition?.speed ?? 1;
+  const slowMultiplier = rerouted.slowUntilTick > state.tick ? rerouted.slowMultiplier : 1;
+  const speed = (definition?.speed ?? 1) * slowMultiplier;
   let remainingMove = speed * SECONDS_PER_TICK;
   let waypointIndex = rerouted.pathIndex ?? 1;
   let position = { ...rerouted.pos };
@@ -1037,7 +1733,7 @@ function advanceUnit(state: GameState, unit: Unit): Unit {
     return {
       ...rerouted,
       pos: position,
-      status: "moving",
+      status: rerouted.order?.type === "rest" ? "tired" : "moving",
       pathIndex: waypointIndex,
     };
   }
@@ -1065,7 +1761,7 @@ function advanceTraining(state: GameState): GameState {
   let units = [...state.units];
   let changed = false;
   const buildings = state.buildings.map((building) => {
-    if (building.underConstruction || building.trainingQueue.length === 0) {
+    if (building.underConstruction || building.collapsed || building.trainingQueue.length === 0) {
       return building;
     }
 
@@ -1106,12 +1802,32 @@ function processOrders(state: GameState): GameState {
 
 /** Детерминированно продвигает симуляцию ровно на один тик (1/20 секунды). */
 export function step(state: GameState): GameState {
-  const advanced: GameState = {
+  const movedState: GameState = {
     ...state,
     tick: state.tick + 1,
-    units: state.units.map((unit) => advanceUnit(state, unit)),
+    units: state.units.map((unit) => ({
+      ...unit,
+      attackCooldownTicks: Math.max(0, unit.attackCooldownTicks - 1),
+      abilityCooldownTicks: Math.max(0, unit.abilityCooldownTicks - 1),
+    })),
+    buildings: state.buildings.map((building) => ({
+      ...building,
+      attackCooldownTicks: Math.max(0, building.attackCooldownTicks - 1),
+    })),
+  };
+  const advanced: GameState = {
+    ...movedState,
+    units: movedState.units.map((unit) => advanceUnit(movedState, unit)),
   };
   let next = processOrders(advanced);
+  next = processAutoAcquisition(next);
+  next = processHealers(next);
+  next = processTricksters(next);
+  next = processTraps(next);
+  next = processTowers(next);
+  next = advanceProjectiles(next);
+  next = processTiredUnits(next);
+  next = advanceCollapsedBuildings(next);
   next = advanceTraining(next);
   next = withDerivedSupply(next);
   return refreshFog(next);

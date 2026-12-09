@@ -1,0 +1,59 @@
+{
+  "id": "02",
+  "title": "Мост через лужу",
+  "briefing": "За большой лужей спряталась вторая кладовая печенек. Разведай туман, перейди по безопасному мостику и построй башню, чтобы пёсики видели далеко-далеко.",
+  "playerFaction": "dogs",
+  "aiFaction": "cats",
+  "aiDifficulty": "easy",
+  "map": {
+    "width": 64,
+    "height": 64,
+    "playerStart": { "x": 5, "y": 5 },
+    "aiStart": { "x": 58, "y": 58 },
+    "waterRects": [],
+    "waterCircles": [{ "x": 32, "y": 32, "radius": 8 }],
+    "roads": [
+      { "x": 0, "y": 32, "width": 64, "height": 1 },
+      { "x": 5, "y": 8, "width": 18, "height": 1 },
+      { "x": 42, "y": 54, "width": 17, "height": 1 }
+    ],
+    "resourceClusters": [
+      { "type": "cookies", "x": 10, "y": 6 },
+      { "type": "materials", "x": 5, "y": 12 },
+      { "type": "cookies", "x": 43, "y": 28 },
+      { "type": "materials", "x": 40, "y": 38 },
+      { "type": "cookies", "x": 53, "y": 55 },
+      { "type": "materials", "x": 58, "y": 50 }
+    ]
+  },
+  "startingResources": {
+    "dogs": { "cookies": 160, "materials": 150 },
+    "cats": { "cookies": 200, "materials": 170 }
+  },
+  "startingUnits": [
+    { "defId": "dog_builder", "x": 8, "y": 4 },
+    { "defId": "dog_builder", "x": 8, "y": 5 },
+    { "defId": "dog_scout", "x": 9, "y": 5 },
+    { "defId": "cat_builder", "x": 54, "y": 55 },
+    { "defId": "cat_builder", "x": 54, "y": 56 },
+    { "defId": "cat_defender", "x": 52, "y": 55 }
+  ],
+  "startingBuildings": [
+    { "defId": "dog_townhall", "x": 3, "y": 3 },
+    { "defId": "cat_townhall", "x": 56, "y": 56 }
+  ],
+  "victory": {
+    "title": "Мостик пройден!",
+    "text": "Туман разведан, вторая кладовая найдена, а новая башня видит всех друзей. Так держать!",
+    "objectives": [
+      { "type": "visibleTiles", "count": 900 },
+      { "type": "buildingCount", "kind": "tower", "count": 1 },
+      { "type": "resources", "cookies": 260, "materials": 150 }
+    ]
+  },
+  "defeat": {
+    "type": "townhall",
+    "title": "Лужа подождёт",
+    "text": "Ратуша устала. Отдохнём, укрепимся и снова отправимся к мостику!"
+  }
+}

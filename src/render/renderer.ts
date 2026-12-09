@@ -1,5 +1,6 @@
 import type { Camera } from "./camera";
 import { TILE_SIZE } from "./constants";
+import type { SpriteLibrary } from "./sprites";
 import { getBuildingDefinition } from "../sim/engine";
 import type { Building, GameState, TileType, Unit, Vec2 } from "../sim/types";
 
@@ -116,6 +117,7 @@ function drawBuildings(
   state: GameState,
   camera: Camera,
   overlay: RenderOverlay,
+  sprites?: SpriteLibrary,
 ): void {
   for (const building of state.buildings) {
     if (!isBuildingRevealed(state, building)) {
@@ -130,8 +132,16 @@ function drawBuildings(
     if (building.underConstruction) {
       ctx.globalAlpha = 0.66;
     }
-    ctx.fillStyle = buildingColor(building);
-    ctx.fillRect(rect.x, rect.y, rect.width, rect.height);
+    if (building.collapsed) {
+      ctx.globalAlpha = 0.82;
+    }
+    const sprite = sprites?.get("buildings", building.defId) ?? null;
+    if (sprite && !building.collapsed) {
+      ctx.drawImage(sprite, rect.x, rect.y, rect.width, rect.height);
+    } else {
+      ctx.fillStyle = building.collapsed ? "#8d7d6f" : buildingColor(building);
+      ctx.fillRect(rect.x, rect.y, rect.width, rect.height);
+    }
     ctx.globalAlpha = 1;
     ctx.lineWidth = Math.max(1, 2 * camera.zoom);
     ctx.strokeStyle = building.id === overlay.selectedBuildingId ? "#ffe875" : "rgba(44, 26, 14, 0.86)";
@@ -148,8 +158,15 @@ function drawBuildings(
       ctx.stroke();
     }
 
+    if (building.collapsed) {
+      ctx.font = `${Math.max(12, rect.height * 0.36)}px system-ui, sans-serif`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("📦", rect.x + rect.width / 2, rect.y + rect.height / 2);
+    }
+
     const barWidth = rect.width - 4;
-    if (barWidth > 8) {
+    if (!building.collapsed && barWidth > 8) {
       ctx.fillStyle = "rgba(30, 18, 12, 0.75)";
       ctx.fillRect(rect.x + 2, rect.y + 2, barWidth, 4);
       ctx.fillStyle = building.underConstruction ? "#ffd35d" : "#70d66b";
@@ -184,11 +201,66 @@ function drawPaths(ctx: CanvasRenderingContext2D, state: GameState, camera: Came
   ctx.restore();
 }
 
+function drawTraps(ctx: CanvasRenderingContext2D, state: GameState, camera: Camera): void {
+  ctx.save();
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  for (const trap of state.traps) {
+    const x = Math.round(trap.pos.x);
+    const y = Math.round(trap.pos.y);
+    if (x < 0 || y < 0 || x >= state.map.width || y >= state.map.height) {
+      continue;
+    }
+    if (state.fog.dogs[y * state.map.width + x] !== "visible") {
+      continue;
+    }
+    const center = {
+      x: ((trap.pos.x + 0.5) * TILE_SIZE - camera.x) * camera.zoom,
+      y: ((trap.pos.y + 0.5) * TILE_SIZE - camera.y) * camera.zoom,
+    };
+    ctx.font = `${Math.max(10, TILE_SIZE * camera.zoom * 0.48)}px system-ui, sans-serif`;
+    ctx.fillText(trap.faction === "dogs" ? "🦴" : "🧶", center.x, center.y);
+  }
+  ctx.restore();
+}
+
+function drawProjectiles(ctx: CanvasRenderingContext2D, state: GameState, camera: Camera): void {
+  ctx.save();
+  for (const projectile of state.projectiles) {
+    const duration = Math.max(1, projectile.impactTick - projectile.createdTick);
+    const progress = Math.max(0, Math.min(1, (state.tick - projectile.createdTick) / duration));
+    const worldX = projectile.source.x + (projectile.target.x - projectile.source.x) * progress;
+    const worldY = projectile.source.y + (projectile.target.y - projectile.source.y) * progress;
+    const tileX = Math.round(worldX);
+    const tileY = Math.round(worldY);
+    if (tileX < 0 || tileY < 0 || tileX >= state.map.width || tileY >= state.map.height) {
+      continue;
+    }
+    if (state.fog.dogs[tileY * state.map.width + tileX] !== "visible") {
+      continue;
+    }
+    const center = {
+      x: ((worldX + 0.5) * TILE_SIZE - camera.x) * camera.zoom,
+      y: ((worldY + 0.5) * TILE_SIZE - camera.y) * camera.zoom,
+    };
+    const radius = Math.max(2, TILE_SIZE * camera.zoom * 0.13);
+    ctx.fillStyle = projectile.faction === "dogs" ? "#ffd36d" : "#f2e8ff";
+    ctx.strokeStyle = "rgba(60, 35, 18, 0.75)";
+    ctx.lineWidth = Math.max(1, camera.zoom);
+    ctx.beginPath();
+    ctx.arc(center.x, center.y, radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 function drawUnits(
   ctx: CanvasRenderingContext2D,
   state: GameState,
   camera: Camera,
   overlay: RenderOverlay,
+  sprites?: SpriteLibrary,
 ): void {
   for (const unit of state.units) {
     const tileX = Math.round(unit.pos.x);
@@ -205,6 +277,9 @@ function drawUnits(
     const radius = Math.max(3, TILE_SIZE * camera.zoom * 0.3);
     const selected = overlay.selectedUnitIds?.has(unit.id) === true;
     ctx.save();
+    if (unit.status === "tired" || unit.status === "resting") {
+      ctx.globalAlpha = 0.68;
+    }
     ctx.lineWidth = Math.max(1, 2 * camera.zoom);
 
     if (selected) {
@@ -216,7 +291,22 @@ function drawUnits(
     }
 
     ctx.strokeStyle = "rgba(40, 25, 15, 0.75)";
-    if (unit.faction === "dogs") {
+    const sprite = sprites?.get("units", unit.defId) ?? null;
+    if (sprite) {
+      const waypoint = unit.path?.[unit.pathIndex ?? 1];
+      const movingLeft = waypoint ? waypoint.x - unit.pos.x < -1e-6 : false;
+      const bob = unit.status === "moving" || unit.status === "tired"
+        ? Math.sin((state.tick + unit.id) * 0.55) * radius * 0.08
+        : 0;
+      const wiggle = unit.status === "working" ? Math.sin((state.tick + unit.id) * 0.7) * 0.09 : 0;
+      const spriteSize = radius * 2.55;
+      ctx.save();
+      ctx.translate(center.x, center.y + bob);
+      ctx.rotate(wiggle);
+      ctx.scale(movingLeft ? -1 : 1, 1);
+      ctx.drawImage(sprite, -spriteSize / 2, -spriteSize / 2, spriteSize, spriteSize);
+      ctx.restore();
+    } else if (unit.faction === "dogs") {
       ctx.fillStyle = unit.status === "working" ? "#f7c04f" : "#f2a83b";
       ctx.beginPath();
       ctx.arc(center.x, center.y, radius, 0, Math.PI * 2);
@@ -247,6 +337,21 @@ function drawUnits(
       ctx.beginPath();
       ctx.arc(center.x + radius * 0.65, center.y - radius * 0.65, Math.max(2, radius * 0.28), 0, Math.PI * 2);
       ctx.fill();
+    }
+
+    ctx.globalAlpha = 1;
+    if (unit.status === "tired" || unit.status === "resting") {
+      ctx.font = `${Math.max(10, radius * 1.1)}px system-ui, sans-serif`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("💤", center.x + radius * 0.55, center.y - radius * 0.82);
+    }
+    if (unit.slowUntilTick > state.tick) {
+      ctx.strokeStyle = "rgba(120, 210, 255, 0.9)";
+      ctx.lineWidth = Math.max(1, 1.5 * camera.zoom);
+      ctx.beginPath();
+      ctx.arc(center.x, center.y, radius + 1.5 * camera.zoom, 0, Math.PI * 2);
+      ctx.stroke();
     }
     ctx.restore();
   }
@@ -287,6 +392,7 @@ export function renderGame(
   camera: Camera,
   viewport: Viewport,
   overlay: RenderOverlay = {},
+  sprites?: SpriteLibrary,
 ): void {
   ctx.fillStyle = "#182016";
   ctx.fillRect(0, 0, viewport.width, viewport.height);
@@ -305,12 +411,18 @@ export function renderGame(
     for (let x = startX; x <= endX; x += 1) {
       const tile = map.tiles[y * map.width + x];
       const rect = screenRectForTile(camera, x, y);
-      ctx.fillStyle = tileColor(tile, x, y);
-      ctx.fillRect(rect.x, rect.y, rect.size + 0.5, rect.size + 0.5);
+      const sprite = sprites?.get("tiles", tile) ?? null;
+      if (sprite) {
+        ctx.drawImage(sprite, rect.x, rect.y, rect.size + 0.5, rect.size + 0.5);
+      } else {
+        ctx.fillStyle = tileColor(tile, x, y);
+        ctx.fillRect(rect.x, rect.y, rect.size + 0.5, rect.size + 0.5);
+      }
     }
   }
 
-  drawBuildings(ctx, state, camera, overlay);
+  drawBuildings(ctx, state, camera, overlay, sprites);
+  drawTraps(ctx, state, camera);
   drawPaths(ctx, state, camera);
 
   for (let y = startY; y <= endY; y += 1) {
@@ -325,7 +437,8 @@ export function renderGame(
     }
   }
 
-  drawUnits(ctx, state, camera, overlay);
+  drawUnits(ctx, state, camera, overlay, sprites);
+  drawProjectiles(ctx, state, camera);
   if (overlay.placementGhost) {
     drawPlacementGhost(ctx, camera, overlay.placementGhost);
   }
